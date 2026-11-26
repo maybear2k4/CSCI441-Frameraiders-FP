@@ -1,0 +1,1177 @@
+#include "A4Engine.h"
+
+#include <iostream>
+#include <CSCI441/FreeCam.hpp>
+#include "ArcballCam.hpp"
+#include <CSCI441/PerspectiveCamera.hpp>
+#include <CSCI441/objects.hpp>
+
+#include <random>
+
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+//*************************************************************************************
+// Helpers
+
+namespace
+{
+    /// \brief Simple helper class to return a random number between 0.0f and 1.0f.
+    class RandomGenerator
+    {
+    public:
+        /// \brief generates a random value
+        /// \returns random GLfloat within the inclusive range [0.0f, 1.0f]
+        static GLfloat getRand() { return _dist(_rng); }
+
+        // do not allow an object to be copied nor moved
+        RandomGenerator(RandomGenerator&) = delete;
+        RandomGenerator& operator=(RandomGenerator&) = delete;
+        RandomGenerator(RandomGenerator&&) = delete;
+        RandomGenerator& operator=(RandomGenerator&&) = delete;
+
+    private:
+        // do not allow an object to be externally created
+        RandomGenerator()
+        {
+        };
+        static std::mt19937 _rng;
+        static std::uniform_real_distribution<GLfloat> _dist;
+    };
+
+    std::mt19937 RandomGenerator::_rng = std::mt19937(std::random_device{}());
+    std::uniform_real_distribution<GLfloat> RandomGenerator::_dist = std::uniform_real_distribution<GLfloat>(
+        0.0f, std::nextafter(1.0f, 2.0f));
+}
+
+//*************************************************************************************
+// Public Interface
+
+A4Engine::A4Engine()
+    : CSCI441::OpenGLEngine(4, 1, 640, 480, "A3: 3D Character w/ Arcball Cam"),
+      _mousePosition({MOUSE_UNINITIALIZED, MOUSE_UNINITIALIZED}),
+      _leftMouseButtonState(GLFW_RELEASE),
+      _firstPersonMode(false),
+      _fKeyPressed(false),
+      _pArcballCam(nullptr),
+      _pFirstPersonCam(nullptr),
+      _arcCameraSpeed({0.0f, 0.0f}),
+      _pHero(nullptr),
+      _heroPosition(glm::vec3(0.0f, 5.0f, 0.0f)),
+      _goalPosition(glm::vec3(0.0f, 0.0f, 0.0f)),
+      _heroSpeed(0.25f),
+      _heroBaseHeight(5.0f),
+      _heroSurfaceNormal(glm::vec3(0.0f, 1.0f, 0.0f)),
+      _heroFalling(false),
+      _heroDead(false),
+      _won(false),
+      _groundVAO(0),
+      _numGroundPoints(0),
+      _pyramidVAO(0),
+      _numPyramidPoints(0),
+      _lightingShaderProgram(nullptr),
+      _lightingShaderUniformLocations({-1, -1}),
+      _lightingShaderAttributeLocations({-1}),
+      _textureShaderProgram(nullptr),
+      _textureShaderUniformLocations({-1}),
+      _textureShaderAttributeLocations({-1, -1})
+{
+    for (auto& _key : _keys) _key = GL_FALSE;
+}
+
+A4Engine::~A4Engine()
+{
+    delete _pArcballCam;
+    delete _pFirstPersonCam;
+    delete _lightingShaderProgram;
+    delete _textureShaderProgram;
+}
+
+//*************************************************************************************
+// Internal Event Handlers
+
+void A4Engine::handleKeyEvent(const GLint KEY, const GLint ACTION)
+{
+    if (KEY != GLFW_KEY_UNKNOWN)
+        _keys[KEY] = ((ACTION == GLFW_PRESS) || (ACTION == GLFW_REPEAT));
+
+    if (ACTION == GLFW_PRESS)
+    {
+        switch (KEY)
+        {
+        // quit!
+        case GLFW_KEY_Q:
+        case GLFW_KEY_ESCAPE:
+            setWindowShouldClose();
+            break;
+
+        case GLFW_KEY_R:
+            mReloadShaders();
+            _setLightingParameters();
+            _pHero->setProgramUniformLocations(
+                _lightingShaderProgram->getShaderProgramHandle(),
+                _lightingShaderUniformLocations.mvpMatrix,
+                _lightingShaderUniformLocations.modelMtx,
+                _lightingShaderUniformLocations.normalMatrix,
+                _lightingShaderUniformLocations.materialColor
+            );
+            for (Ghost* ghost : _pGhostList)
+            {
+                ghost->setProgramUniformLocations(
+                _lightingShaderProgram->getShaderProgramHandle(),
+                _lightingShaderUniformLocations.mvpMatrix,
+                _lightingShaderUniformLocations.modelMtx,
+                _lightingShaderUniformLocations.normalMatrix,
+                _lightingShaderUniformLocations.materialColor
+                );
+            }
+            break;
+
+        default: break; // suppress CLion warning
+        }
+    }
+}
+
+void A4Engine::handleMouseButtonEvent(const GLint button, const GLint action)
+{
+    // if the event is for the left mouse button
+    if (button == GLFW_MOUSE_BUTTON_LEFT)
+    {
+        // update the left mouse button's state
+        _leftMouseButtonState = action;
+    }
+}
+
+void A4Engine::handleCursorPositionEvent(const glm::vec2 currMousePosition)
+{
+    // if mouse hasn't moved in the window, prevent camera from flipping out
+    if (_mousePosition.x == MOUSE_UNINITIALIZED)
+    {
+        _mousePosition = currMousePosition;
+    }
+
+    // if the left mouse button is being held down while the mouse is moving
+    if (_leftMouseButtonState == GLFW_PRESS)
+    {
+        // control arcball zoom with shift click and drag
+        if (_keys[GLFW_KEY_LEFT_SHIFT] || _keys[GLFW_KEY_RIGHT_SHIFT])
+        {
+            _pArcballCam->moveForward((currMousePosition.y - _mousePosition.y) * 0.25f);
+        }
+        else
+        // arcball rotate with click and drag
+        {
+            _pArcballCam->rotate((currMousePosition.x - _mousePosition.x) * 0.005f,
+                                     (_mousePosition.y - currMousePosition.y) * 0.005f);
+        }
+    }
+
+    // update the mouse position
+    _mousePosition = currMousePosition;
+}
+
+//*************************************************************************************
+// Engine Setup
+
+void A4Engine::mSetupGLFW()
+{
+    CSCI441::OpenGLEngine::mSetupGLFW();
+
+    // set our callbacks
+    glfwSetKeyCallback(mpWindow, A3_keyboard_callback);
+    glfwSetMouseButtonCallback(mpWindow, A3_mouse_button_callback);
+    glfwSetCursorPosCallback(mpWindow, A3_cursor_callback);
+}
+
+void A4Engine::mSetupOpenGL()
+{
+    glEnable(GL_DEPTH_TEST); // enable depth testing
+    glDepthFunc(GL_LESS); // use less than depth test
+
+    glEnable(GL_BLEND); // enable blending
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); // use one minus blending equation
+
+    glClearColor(0.4f, 0.4f, 0.4f, 1.0f); // clear the frame buffer to gray
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mSetupOpenGL() done");
+}
+
+void A4Engine::mSetupShaders()
+{
+    // lighting shader
+    _lightingShaderProgram = new CSCI441::ShaderProgram("shaders/A3.v.glsl", "shaders/A3.f.glsl");
+    _lightingShaderUniformLocations.mvpMatrix = _lightingShaderProgram->getUniformLocation("mvpMatrix");
+    _lightingShaderUniformLocations.modelMtx = _lightingShaderProgram->getUniformLocation("modelMtx");
+    _lightingShaderUniformLocations.materialColor = _lightingShaderProgram->getUniformLocation("materialColor");
+    _lightingShaderAttributeLocations.vPos = _lightingShaderProgram->getAttributeLocation("vPos");
+    _lightingShaderUniformLocations.lightColor = _lightingShaderProgram->getUniformLocation("lightColor");
+    _lightingShaderUniformLocations.lightDirection = _lightingShaderProgram->getUniformLocation("lightDirection");
+    _lightingShaderUniformLocations.normalMatrix = _lightingShaderProgram->getUniformLocation("normalMatrix");
+    _lightingShaderAttributeLocations.vNormal = _lightingShaderProgram->getAttributeLocation("vNormal");
+    _lightingShaderUniformLocations.cameraPosition = _lightingShaderProgram->getUniformLocation("cameraPosition");
+    _lightingShaderUniformLocations.highlightColor = _lightingShaderProgram->getUniformLocation("highlightColor");
+    _lightingShaderUniformLocations.materialShininess = _lightingShaderProgram->getUniformLocation("materialShininess");
+    _lightingShaderUniformLocations.pointLightPosition = _lightingShaderProgram->getUniformLocation(
+        "pointLightPosition");
+    _lightingShaderUniformLocations.pointLightColor = _lightingShaderProgram->getUniformLocation("pointLightColor");
+    _lightingShaderUniformLocations.spotLightPosition = _lightingShaderProgram->getUniformLocation("spotLightPosition");
+    _lightingShaderUniformLocations.spotLightColor = _lightingShaderProgram->getUniformLocation("spotLightColor");
+    _lightingShaderUniformLocations.spotLightDirection = _lightingShaderProgram->getUniformLocation(
+        "spotLightDirection");
+
+    // texture shader
+    _textureShaderProgram = new CSCI441::ShaderProgram("shaders/texture.v.glsl", "shaders/texture.f.glsl");
+    _textureShaderUniformLocations.mvpMatrix = _textureShaderProgram->getUniformLocation("mvpMatrix");
+    _textureShaderUniformLocations.texMap = _textureShaderProgram->getUniformLocation("texMap");
+    _textureShaderAttributeLocations.vPos = _textureShaderProgram->getAttributeLocation("vPos");
+    _textureShaderAttributeLocations.tCoord = _textureShaderProgram->getAttributeLocation("tCoordAttr");
+    _textureShaderProgram->setProgramUniform("texMap", 0);
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mSetupShaders() done");
+}
+
+void A4Engine::mSetupTextures()
+{
+    glGenTextures(1, &_texHandles[TEXTURE_ID::SKY]);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, _texHandles[TEXTURE_ID::SKY]);
+    _loadAndRegisterCubeTexture("assets/textures/px.png", GL_TEXTURE_CUBE_MAP_POSITIVE_X);
+    _loadAndRegisterCubeTexture("assets/textures/nx.png", GL_TEXTURE_CUBE_MAP_NEGATIVE_X);
+    _loadAndRegisterCubeTexture("assets/textures/py.png", GL_TEXTURE_CUBE_MAP_POSITIVE_Y);
+    _loadAndRegisterCubeTexture("assets/textures/ny.png", GL_TEXTURE_CUBE_MAP_NEGATIVE_Y);
+    _loadAndRegisterCubeTexture("assets/textures/pz.png", GL_TEXTURE_CUBE_MAP_POSITIVE_Z);
+    _loadAndRegisterCubeTexture("assets/textures/nz.png", GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);
+
+    glGenTextures(1, &_texHandles[TEXTURE_ID::GRASS]);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, _texHandles[TEXTURE_ID::GRASS]);
+    _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_POSITIVE_X);
+    _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_NEGATIVE_X);
+    _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_POSITIVE_Y);
+    _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_NEGATIVE_Y);
+    _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_POSITIVE_Z);
+    _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mSetupTextures() done");
+}
+
+GLuint A4Engine::_loadAndRegisterTexture(const char* FILENAME)
+{
+    // our handle to the GPU
+    GLuint textureHandle = 0;
+
+    // enable setting to prevent image from being upside down
+    stbi_set_flip_vertically_on_load(true);
+
+    // will hold image parameters after load
+    GLint imageWidth, imageHeight, imageChannels;
+    // load image from file
+    GLubyte* data = stbi_load(FILENAME, &imageWidth, &imageHeight, &imageChannels, 0);
+
+    // if data was read from file
+    if (data)
+    {
+        const GLint STORAGE_TYPE = (imageChannels == 4 ? GL_RGBA : GL_RGB);
+
+        glGenTextures(1, &textureHandle);
+
+        glBindTexture(GL_TEXTURE_2D, textureHandle);
+
+        // set texture parameters
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+        glTexImage2D(GL_TEXTURE_2D, 0, STORAGE_TYPE, imageWidth, imageHeight, 0, STORAGE_TYPE, GL_UNSIGNED_BYTE, data);
+
+        CSCI441::LogUtils::log("[INFO]: %s texture map read in with handle %d\n", FILENAME, textureHandle);
+
+        // release image memory from CPU - it now lives on the GPU
+        stbi_image_free(data);
+    }
+    else
+    {
+        // load failed
+        CSCI441::LogUtils::logError("[ERROR]: Could not load texture map \"%s\"\n", FILENAME);
+    }
+
+    // return generated texture handle
+    return textureHandle;
+}
+
+GLuint A4Engine::_loadAndRegisterCubeTexture(const char* FILENAME, const GLenum CUBEFACE)
+{
+
+    // our handle to the GPU
+    GLuint textureHandle = 0;
+
+    stbi_set_flip_vertically_on_load(false);
+
+    GLint imageWidth, imageHeight, imageChannels;
+    GLubyte* data = stbi_load(FILENAME, &imageWidth, &imageHeight, &imageChannels, 0);
+
+    if (data)
+    {
+        const GLint STORAGE_TYPE = (imageChannels == 4 ? GL_RGBA : GL_RGB);
+
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+
+        glTexImage2D(CUBEFACE, 0, STORAGE_TYPE, imageWidth, imageHeight, 0, STORAGE_TYPE, GL_UNSIGNED_BYTE, data);
+
+        GLint boundHandle = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &boundHandle);
+        textureHandle = static_cast<GLuint>(boundHandle);
+
+        CSCI441::LogUtils::log("[INFO]: %s cube map face read in with handle %d\n", FILENAME, textureHandle);
+
+        stbi_image_free(data);
+    }
+    else
+    {
+        CSCI441::LogUtils::logError("[ERROR]: Could not load cube map face \"%s\"\n", FILENAME);
+    }
+
+    stbi_set_flip_vertically_on_load(true);
+
+    // return generated texture handle
+    return textureHandle;
+}
+
+
+void A4Engine::mSetupBuffers()
+{
+    _pHero = new Hero(_lightingShaderProgram->getShaderProgramHandle(),
+                      _lightingShaderUniformLocations.mvpMatrix,
+                      _lightingShaderUniformLocations.modelMtx,
+                      _lightingShaderUniformLocations.normalMatrix,
+                      _lightingShaderUniformLocations.materialColor);
+
+    for (int i = 0; i < 10; i++)
+    {
+        Ghost* pGhost = new Ghost(_lightingShaderProgram->getShaderProgramHandle(),
+                      _lightingShaderUniformLocations.mvpMatrix,
+                      _lightingShaderUniformLocations.modelMtx,
+                      _lightingShaderUniformLocations.normalMatrix,
+                      _lightingShaderUniformLocations.materialColor);
+        while (abs(pGhost->ghostPosition.x)<WORLD_SIZE/2.0f)
+        {
+            pGhost->ghostPosition.x = RandomGenerator::getRand() * WORLD_SIZE * 2.0f - WORLD_SIZE;
+        }
+        while (abs(pGhost->ghostPosition.z)<WORLD_SIZE/2.0f)
+        {
+            pGhost->ghostPosition.z = RandomGenerator::getRand() * WORLD_SIZE * 2.0f - WORLD_SIZE;
+        }
+        pGhost->setGhostForwardVector(glm::normalize(_heroPosition - pGhost->ghostPosition));
+        _pGhostList.push_back(pGhost);
+    }
+
+    _createGroundBuffers();
+
+    _createPyramidBuffers();
+
+    // set the map up
+    mSetupMap();
+
+    _generateEnvironment();
+
+    // needed to connect our 3D Object Library to our shader
+    CSCI441::setVertexAttributeLocations(_lightingShaderAttributeLocations.vPos,
+                                         _lightingShaderAttributeLocations.vNormal,
+                                         _textureShaderAttributeLocations.tCoord);
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mSetupBuffers() done");
+}
+
+void A4Engine::_createGroundBuffers()
+{
+    struct VertexNormal
+    {
+        glm::vec3 position;
+        glm::vec3 normal;
+    };
+
+    constexpr VertexNormal groundQuad[4] = {
+        {{-1.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{1.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{-1.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{1.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}}
+    };
+
+    constexpr GLushort indices[4] = {0, 1, 2, 3};
+
+    _numGroundPoints = 4;
+
+    glGenVertexArrays(1, &_groundVAO);
+    glBindVertexArray(_groundVAO);
+
+    GLuint vbods[2]; // 0 - VBO, 1 - IBO
+    glGenBuffers(2, vbods);
+    glBindBuffer(GL_ARRAY_BUFFER, vbods[0]);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(groundQuad), groundQuad, GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(_lightingShaderAttributeLocations.vPos);
+    glVertexAttribPointer(_lightingShaderAttributeLocations.vPos, 3, GL_FLOAT, GL_FALSE, sizeof(VertexNormal), nullptr);
+
+    glEnableVertexAttribArray(_lightingShaderAttributeLocations.vNormal);
+    glVertexAttribPointer(_lightingShaderAttributeLocations.vNormal, 3, GL_FLOAT, GL_FALSE, sizeof(VertexNormal),
+                          (void*)offsetof(VertexNormal, normal));
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vbods[1]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+}
+
+void A4Engine::_createPyramidBuffers()
+{
+    struct VertexNormal
+    {
+        glm::vec3 position;
+        glm::vec3 normal;
+    };
+
+    constexpr GLfloat S = 0.70710678f;
+
+    constexpr VertexNormal pyramid[12] = {
+        {{1.0f, 0.0f, -1.0f}, {S, S, 0.0f}}, {{0.0f, 1.0f, 0.0f}, {S, S, 0.0f}}, {{1.0f, 0.0f, 1.0f}, {S, S, 0.0f}},
+        {{1.0f, 0.0f, 1.0f}, {0.0f, S, S}}, {{0.0f, 1.0f, 0.0f}, {0.0f, S, S}}, {{-1.0f, 0.0f, 1.0f}, {0.0f, S, S}},
+        {{-1.0f, 0.0f, 1.0f}, {-S, S, 0.0f}}, {{0.0f, 1.0f, 0.0f}, {-S, S, 0.0f}},
+        {{-1.0f, 0.0f, -1.0f}, {-S, S, 0.0f}},
+        {{-1.0f, 0.0f, -1.0f}, {0.0f, S, -S}}, {{0.0f, 1.0f, 0.0f}, {0.0f, S, -S}}, {{1.0f, 0.0f, -1.0f}, {0.0f, S, -S}}
+    };
+
+    _numPyramidPoints = 12;
+
+    glGenVertexArrays(1, &_pyramidVAO);
+    glBindVertexArray(_pyramidVAO);
+
+    GLuint vbod;
+    glGenBuffers(1, &vbod);
+    glBindBuffer(GL_ARRAY_BUFFER, vbod);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(pyramid), pyramid, GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(_lightingShaderAttributeLocations.vPos);
+    glVertexAttribPointer(_lightingShaderAttributeLocations.vPos, 3, GL_FLOAT, GL_FALSE, sizeof(VertexNormal), nullptr);
+
+    glEnableVertexAttribArray(_lightingShaderAttributeLocations.vNormal);
+    glVertexAttribPointer(_lightingShaderAttributeLocations.vNormal, 3, GL_FLOAT, GL_FALSE, sizeof(VertexNormal),
+                          (void*)offsetof(VertexNormal, normal));
+}
+
+GLfloat A4Engine::_getGroundHeight(const GLfloat x, const GLfloat z) const
+{
+    const GLfloat distX = std::abs(x - PYRAMID_CENTER_X);
+    const GLfloat distZ = std::abs(z - PYRAMID_CENTER_Z);
+
+    if (distX < PYRAMID_HALF_BASE && distZ < PYRAMID_HALF_BASE)
+    {
+        if (distX > distZ)
+        {
+            return PYRAMID_HEIGHT * (1.0f - distX / PYRAMID_HALF_BASE);
+        }
+        return PYRAMID_HEIGHT * (1.0f - distZ / PYRAMID_HALF_BASE);
+    }
+
+    return 0.0f;
+}
+
+glm::vec3 A4Engine::_getGroundNormal(const GLfloat x, const GLfloat z) const
+{
+    const GLfloat offsetX = x - PYRAMID_CENTER_X;
+    const GLfloat offsetZ = z - PYRAMID_CENTER_Z;
+
+    if (std::abs(offsetX) < PYRAMID_HALF_BASE && std::abs(offsetZ) < PYRAMID_HALF_BASE)
+    {
+        if (std::abs(offsetX) > std::abs(offsetZ))
+        {
+            if (offsetX > 0.0f)
+            {
+                return glm::normalize(glm::vec3(PYRAMID_HEIGHT, PYRAMID_HALF_BASE, 0.0f));
+            }
+            return glm::normalize(glm::vec3(-PYRAMID_HEIGHT, PYRAMID_HALF_BASE, 0.0f));
+        }
+        if (offsetZ > 0.0f)
+        {
+            return glm::normalize(glm::vec3(0.0f, PYRAMID_HALF_BASE, PYRAMID_HEIGHT));
+        }
+        return glm::normalize(glm::vec3(0.0f, PYRAMID_HALF_BASE, -PYRAMID_HEIGHT));
+    }
+
+    return glm::vec3(0.0f, 1.0f, 0.0f);
+}
+
+glm::mat4 A4Engine::_getSlopeTiltMtx(const glm::vec3& surfaceNormal)
+{
+    const glm::vec3 axis = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), surfaceNormal);
+    const GLfloat axisLength = glm::length(axis);
+
+    if (axisLength < 0.0001f)
+    {
+        return glm::mat4(1.0f);
+    }
+
+    return glm::rotate(glm::mat4(1.0f), std::atan2(axisLength, surfaceNormal.y), axis / axisLength);
+}
+
+void A4Engine::_generateEnvironment()
+{
+    // generate the blocks and place the goal
+    for (int i = 0; i < _rows; i++)
+    {
+        for (int j = 0; j < _columns; j++)
+        {
+            glm::mat4 modelMatrix = translate(glm::mat4(1.0f), glm::vec3(i * (WORLD_SIZE * 2.0f / _rows) - WORLD_SIZE + (WORLD_SIZE / _rows), WORLD_SIZE * 2.0f / _rows, j*(WORLD_SIZE * 2.0f / _columns) - WORLD_SIZE + (WORLD_SIZE / _columns)));
+            switch (_map[i][j])
+            {
+            case 0:
+                break;
+            case 1:
+                {
+                    modelMatrix = scale(modelMatrix, glm::vec3(1.0f, 2.0f, 1.0f));
+                    BlockData currentBlock = {modelMatrix};
+                    _blocks.emplace_back(currentBlock);
+                    break;
+                }
+            case 2:
+                {
+                    _goalPosition = glm::vec3(i * (WORLD_SIZE * 2.0f / _rows) - WORLD_SIZE + (WORLD_SIZE / _rows), 0.0f, j*(WORLD_SIZE * 2.0f / _columns) - WORLD_SIZE + (WORLD_SIZE / _columns));
+                    break;
+                }
+            }
+        }
+    }
+
+}
+
+void A4Engine::mSetupScene()
+{
+
+    _pArcballCam = new ArcballCam(20.0f, 60.0f);
+    _pArcballCam->setLookAtPoint(_heroPosition);
+    _pArcballCam->setPhi(2.5f*glm::pi<float>()/4.0f);
+    _pArcballCam->setTheta(glm::pi<float>());
+    _pArcballCam->setRadius(40.0f);
+    _pArcballCam->recomputeOrientation();
+    _arcCameraSpeed = glm::vec2(0.25f, 0.02f);
+
+    _pFirstPersonCam = new CSCI441::FreeCam();
+    _pFirstPersonCam->setPosition(_heroPosition + 3.0f * _pHero->getHeroForwardVector() + glm::vec3(0.0f, 5.0f, 0.0f));
+    _pFirstPersonCam->setTheta(atan2f(_pHero->getHeroForwardVector().x, -_pHero->getHeroForwardVector().z));
+    _pFirstPersonCam->setPhi(glm::pi<float>() / 2.0f);
+    _pFirstPersonCam->recomputeOrientation();
+
+    _setLightingParameters();
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mSetupScene() done");
+}
+
+void A4Engine::mSetupFonts()
+{
+    if (!CSCI441::FontUtils::loadFont("assets/fonts/DroidSansMono.ttf"))
+    {
+        CSCI441::LogUtils::logError("[ERROR]: Could not load font\n");
+    }
+    CSCI441::FontUtils::setWindowSize(mFramebufferWidth, mFramebufferHeight);
+    CSCI441::FontUtils::setFontSize(2.0f / static_cast<GLfloat>(mFramebufferWidth),
+                                    2.0f / static_cast<GLfloat>(mFramebufferHeight));
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mSetupFonts() done");
+}
+
+void A4Engine::mSetupMap()
+{
+    // open map file
+    std::ifstream mapFile("assets/map/map.txt");
+    if (!mapFile)
+    {
+        CSCI441::LogUtils::logError("[ERROR]: Could not load map\n");
+        return;
+    }
+
+    // rows and colums
+    mapFile >> _rows >> _columns;
+
+    // fill map
+    _map.resize(_rows);
+    for (int i = 0; i < _rows; i++)
+    {
+        _map[i].resize(_columns);
+        for (int j = 0; j < _columns; j++)
+        {
+            mapFile >> _map[i][j];
+        }
+    }
+
+}
+
+//*************************************************************************************
+// Engine Cleanup
+
+void A4Engine::mCleanupShaders()
+{
+    CSCI441::LogUtils::log("[INFO]: ...deleting Shaders.\n");
+    delete _lightingShaderProgram;
+    _lightingShaderProgram = nullptr;
+    delete _textureShaderProgram;
+    _textureShaderProgram = nullptr;
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupShaders() done");
+}
+
+void A4Engine::mCleanupTextures()
+{
+    CSCI441::LogUtils::log("[INFO]: ...deleting textures\n");
+    glDeleteTextures(NUM_TEXTURES, _texHandles);
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupTextures() done");
+}
+
+void A4Engine::mCleanupBuffers()
+{
+    CSCI441::LogUtils::log("[INFO]: ...deleting VAOs....\n");
+    CSCI441::deleteObjectVAOs();
+    glDeleteVertexArrays(1, &_groundVAO);
+    glDeleteVertexArrays(1, &_pyramidVAO);
+
+    CSCI441::LogUtils::log("[INFO]: ...deleting VBOs....\n");
+    CSCI441::deleteObjectVBOs();
+
+    CSCI441::LogUtils::log("[INFO]: ...deleting models..\n");
+    delete _pHero;
+    _pHero = nullptr;
+    for (Ghost* ghost : _pGhostList)
+    {
+        delete ghost;
+        ghost = nullptr;
+    }
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupBuffers() done");
+}
+
+void A4Engine::mCleanupScene()
+{
+    CSCI441::LogUtils::log("[INFO]: ...deleting cameras.\n");
+    delete _pArcballCam;
+    _pArcballCam = nullptr;
+    delete _pFirstPersonCam;
+    _pFirstPersonCam = nullptr;
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupScene() done");
+}
+
+void A4Engine::mCleanupFonts()
+{
+    CSCI441::FontUtils::releaseFont();
+
+    CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupFonts() done");
+}
+
+//*************************************************************************************
+// Rendering / Drawing Functions - this is where the magic happens!
+
+void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) const
+{
+    // use texture shader, just for skybox and blocks
+    _textureShaderProgram->useProgram();
+
+    const glm::mat4 skyboxModelMtx = glm::scale(glm::mat4(1.0f), glm::vec3(1000.0f, 1000.0f, 1000.0f));
+    _computeAndSendTextureMatrixUniforms(skyboxModelMtx, viewMtx, projMtx);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, _texHandles[TEXTURE_ID::SKY]);
+    CSCI441::drawSolidCubeTextured(1.0f);
+
+    //// BEGIN DRAWING THE BLOCKS ////
+    for (const auto& [modelMatrix] : _blocks)
+    {
+        _computeAndSendTextureMatrixUniforms(modelMatrix, viewMtx, projMtx);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, _texHandles[TEXTURE_ID::GRASS]);
+        CSCI441::drawSolidCubeTextured(WORLD_SIZE * 2.0f / _rows);
+    }
+    //// END DRAWING THE BLOCKS ////
+
+    // use our lighting shader program
+    _lightingShaderProgram->useProgram();
+
+    //// SPOT LIGHT (TIED TO CHARACTER) ////
+    _placeSpotLight(_heroPosition, _pHero->getHeroForwardVector(), glm::mat4(1.0f), viewMtx, projMtx);
+
+    //// BEGIN DRAWING THE GROUND PLANE////
+    // draw the ground plane
+    const glm::mat4 groundModelMtx = glm::scale(glm::mat4(1.0f), glm::vec3(WORLD_SIZE, 1.0f, WORLD_SIZE));
+    _computeAndSendMatrixUniforms(groundModelMtx, viewMtx, projMtx);
+    constexpr glm::vec3 groundColor(0.1f, 0.2f, 0.1f);
+    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(0.0f, 0.0f, 0.0f), 0.0f);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialColor, groundColor);
+
+    glBindVertexArray(_groundVAO);
+    glDrawElements(GL_TRIANGLE_STRIP, _numGroundPoints, GL_UNSIGNED_SHORT, nullptr);
+    //// END DRAWING THE GROUND PLANE ////
+
+    //// BEGIN DRAWING THE GOAL ////
+    const glm::mat4 goalModelMtx = glm::translate(glm::mat4(1.0f), _goalPosition);
+    _computeAndSendMatrixUniforms(goalModelMtx, viewMtx, projMtx);
+    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(0.2f, 0.2f, 0.2f), 0.3f);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialColor, glm::vec3(0.0f, 0.0f, 0.0f));
+    CSCI441::drawSolidCylinder(10.0f, 10.0f, 1.0f, 16, 16);
+    //// END DRAWING THE GOAL ////
+
+    //// BEGIN DRAWING THE PYRAMID ////
+    glm::mat4 pyramidMtx = glm::translate(glm::mat4(1.0f), glm::vec3(PYRAMID_CENTER_X, 0.0f, PYRAMID_CENTER_Z));
+    pyramidMtx = glm::scale(pyramidMtx, glm::vec3(PYRAMID_HALF_BASE, PYRAMID_HEIGHT, PYRAMID_HALF_BASE));
+    _computeAndSendMatrixUniforms(pyramidMtx, viewMtx, projMtx);
+    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(0.3f, 0.3f, 0.3f), 0.4f);
+
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialColor,
+                                              glm::vec3(0.5f, 0.5f, 0.52f));
+
+    glBindVertexArray(_pyramidVAO);
+    glDrawArrays(GL_TRIANGLES, 0, _numPyramidPoints);
+    //// END DRAWING THE PYRAMID ////
+
+    //// BEGIN DRAWING THE HERO ////
+    // hero lighting
+    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(1.0f, 1.0f, 1.0f), 16.0f);
+    glm::mat4 modelMtx(1.0f);
+    // translate the hero to its position
+    modelMtx = glm::translate(modelMtx, _heroPosition);
+    modelMtx = glm::translate(modelMtx, glm::vec3(0.0f, -_heroBaseHeight, 0.0f));
+    modelMtx = modelMtx * _getSlopeTiltMtx(_heroSurfaceNormal);
+    modelMtx = glm::translate(modelMtx, glm::vec3(0.0f, _heroBaseHeight, 0.0f));
+    // if not dead stand up the hero
+    if (!_heroDead)
+    {
+        modelMtx = glm::rotate(modelMtx, glm::radians(90.0f), CSCI441::X_AXIS);
+    }
+    // make the hero bigger
+    modelMtx = glm::scale(modelMtx, glm::vec3(22.0f, 22.0f, 22.0f));
+    // draw our hero now
+    _pHero->drawHero(modelMtx, viewMtx, projMtx);
+    //// END DRAWING THE HERO ////
+
+    //// BEGIN DRAWING THE GHOSTS ////
+    for (Ghost* ghost : _pGhostList)
+    {
+        ghost->drawGhost(glm::mat4(1.0f), viewMtx, projMtx);
+    }
+    //// END DRAWING THE GHOSTS ////
+
+}
+
+void A4Engine::_updateScene()
+{
+
+    // track current avatar with arcball
+    _pArcballCam->setLookAtPoint(_heroPosition);
+    _pArcballCam->recomputeOrientation();
+
+    // update hero pivot
+    _pHero->setHeroForwardVector(_pArcballCam->getLookAtPoint() - _pArcballCam->getPosition());
+
+    // ghost chasing and falling
+    for (Ghost* ghost : _pGhostList)
+    {
+        // animate and chase the player if the ghost is not dead
+        if (!ghost->dead)
+        {
+            ghost->fly();
+            ghost->chase(_heroPosition);
+        }
+        // if ghost is beyond the world borders then make it fall
+        if (abs(ghost->ghostPosition.x) > WORLD_SIZE || abs(ghost->ghostPosition.z) > WORLD_SIZE)
+        {
+            ghost->falling = true;
+        }
+        // fall if falling
+        if (ghost->falling && !ghost->dead)
+        {
+            ghost->ghostPosition.y -= 1.5f;
+        }
+        // if the ghost hits the bottom barrier then kill it
+        if (ghost->ghostPosition.y < -150.0f)
+        {
+            ghost->dead = true;
+        }
+    }
+
+    // check environment collision
+    _checkHeroEnvironmentCollision();
+
+    // check ghost-ghost collision
+    _checkGhostGhostCollision();
+
+    // check ghost-hero collision
+    _checkGhostHeroCollision();
+
+    // check if fall needs to start
+    if (_heroPosition.x > WORLD_SIZE || _heroPosition.x < -WORLD_SIZE || _heroPosition.z > WORLD_SIZE || _heroPosition.z < -WORLD_SIZE)
+    {
+        _heroFalling = true;
+    }
+
+    // fall if falling
+    if (_heroFalling)
+    {
+        _fall();
+    }
+
+    // if the hero is in the win zone end the game
+    if (glm::length(_heroPosition - _goalPosition) < 10.0f && !_won)
+    {
+        _won = true;
+        std::cout << "You won!" << std::endl;
+    }
+
+    // track first person cam
+    _pFirstPersonCam->setPosition(_heroPosition + 3.0f * _pHero->getHeroForwardVector() + glm::vec3(0.0f, 5.0f, 0.0f));
+    _pFirstPersonCam->setTheta(atan2f(_pHero->getHeroForwardVector().x, -_pHero->getHeroForwardVector().z));
+    _pFirstPersonCam->recomputeOrientation();
+
+    // toggle first person
+    if (_keys[GLFW_KEY_F] && !_fKeyPressed)
+    {
+        _firstPersonMode = !_firstPersonMode;
+        _fKeyPressed = true;
+    }
+    if (!_keys[GLFW_KEY_F])
+    {
+        _fKeyPressed = false;
+    }
+
+    // fly
+    if (_keys[GLFW_KEY_SPACE])
+    {
+        // go backward if shift held down
+        if (_keys[GLFW_KEY_LEFT_SHIFT] || _keys[GLFW_KEY_RIGHT_SHIFT])
+        {
+            _pArcballCam->moveBackward(_arcCameraSpeed.x);
+        }
+        // go forward
+        else
+        {
+            _pArcballCam->moveForward(_arcCameraSpeed.x);
+        }
+    }
+    // animate walking
+    if (_keys[GLFW_KEY_W] || _keys[GLFW_KEY_A] || _keys[GLFW_KEY_S] || _keys[GLFW_KEY_D])
+    {
+        _pHero->walkForward();
+    }
+    // walk forward
+    if (_keys[GLFW_KEY_W])
+    {
+        _heroPosition += _pHero->getHeroForwardVector() * _heroSpeed;
+    }
+    // walk backward
+    if (_keys[GLFW_KEY_S])
+    {
+        _heroPosition += _pHero->getHeroForwardVector() * -_heroSpeed;
+    }
+    // height check
+    if (!_heroFalling)
+    {
+        _heroPosition.y = _heroBaseHeight + _getGroundHeight(_heroPosition.x, _heroPosition.z);
+        _heroSurfaceNormal = glm::normalize(glm::mix(
+        _heroSurfaceNormal, _getGroundNormal(_heroPosition.x, _heroPosition.z), 0.2f));
+    }
+    // walk right
+    if (_keys[GLFW_KEY_D])
+    {
+        _heroPosition += _pHero->getHeroRightVector() * _heroSpeed;
+    }
+    // walk left
+    if (_keys[GLFW_KEY_A])
+    {
+        _heroPosition += _pHero->getHeroRightVector() * -_heroSpeed;
+    }
+    // right
+    if (_keys[GLFW_KEY_RIGHT])
+    {
+        _pArcballCam->rotate(_arcCameraSpeed.y, 0.0f);
+    }
+    // left
+    if (_keys[GLFW_KEY_LEFT])
+    {
+        _pArcballCam->rotate(-_arcCameraSpeed.y, 0.0f);
+    }
+    // up
+    if (_keys[GLFW_KEY_UP])
+    {
+        _pArcballCam->rotate(0.0f, _arcCameraSpeed.y);
+    }
+    // down
+    if (_keys[GLFW_KEY_DOWN])
+    {
+        _pArcballCam->rotate(0.0f, -_arcCameraSpeed.y);
+    }
+}
+
+void A4Engine::_checkHeroEnvironmentCollision()
+{
+    // pull values
+    int heroGridX = _getHeroGridCoords().x;
+    int heroGridZ = _getHeroGridCoords().y;
+    float blockSpaceSizeX = (WORLD_SIZE * 2.0f / _rows);
+    float blockSpaceSizeZ = (WORLD_SIZE * 2.0f / _columns);
+    float collisionRadius = 2.0f;
+
+    // out of world failsafe
+    if (heroGridX >= _rows || heroGridX < 0 || heroGridZ >= _columns || heroGridZ < 0)
+    {
+        return;
+    }
+
+    // faces
+    if (heroGridX < _rows - 1)
+    {
+        if (_map[heroGridX + 1][heroGridZ] == 1 && ((_heroPosition.x + WORLD_SIZE + collisionRadius) > (heroGridX + 1) * blockSpaceSizeX))
+        {
+            _heroPosition.x = (heroGridX + 1) * blockSpaceSizeX - collisionRadius - WORLD_SIZE;
+        }
+    }
+    if (heroGridX > 0)
+    {
+        if (_map[heroGridX - 1][heroGridZ] == 1 && ((_heroPosition.x + WORLD_SIZE - collisionRadius) < heroGridX * blockSpaceSizeX))
+        {
+            _heroPosition.x = heroGridX * blockSpaceSizeX + collisionRadius - WORLD_SIZE;
+        }
+    }
+    if (heroGridZ < _columns - 1)
+    {
+        if (_map[heroGridX][heroGridZ + 1] == 1 && ((_heroPosition.z + WORLD_SIZE + collisionRadius) > (heroGridZ + 1) * blockSpaceSizeZ))
+        {
+            _heroPosition.z = (heroGridZ + 1) * blockSpaceSizeZ - collisionRadius - WORLD_SIZE;
+        }
+    }
+    if (heroGridZ > 0)
+    {
+        if (_map[heroGridX][heroGridZ - 1] == 1 && ((_heroPosition.z + WORLD_SIZE - collisionRadius) < heroGridZ * blockSpaceSizeZ))
+        {
+            _heroPosition.z = heroGridZ * blockSpaceSizeZ + collisionRadius - WORLD_SIZE;
+        }
+    }
+}
+
+void A4Engine::_checkGhostGhostCollision()
+{
+    for (int i = 0; i < _pGhostList.size(); i++)
+    {
+        for (int j = 0; j < _pGhostList.size(); j++)
+        {
+
+            // dont check marbles against themselves
+            if (i == j) continue;
+
+            // collision check based on radii and position difference
+            if (glm::length(_pGhostList[i]->ghostPosition - _pGhostList[j]->ghostPosition) < 2.0f)
+            {
+                // unstick
+                _pGhostList[i]->ghostPosition -= _pGhostList[i]->getGhostForwardVector();
+                _pGhostList[j]->ghostPosition -= _pGhostList[j]->getGhostForwardVector();
+
+                // calculate new directions, the normal vector is just based on the position difference
+                glm::vec3 normalVector = glm::normalize(_pGhostList[i]->ghostPosition - _pGhostList[j]->ghostPosition);
+                glm::vec3 iForwardVector = _pGhostList[i]->getGhostForwardVector() - 2 * glm::dot((_pGhostList[i]->getGhostForwardVector() - _pGhostList[j]->getGhostForwardVector()), normalVector) * normalVector;
+                glm::vec3 jForwardVector = _pGhostList[j]->getGhostForwardVector() - 2 * glm::dot((_pGhostList[j]->getGhostForwardVector() - _pGhostList[i]->getGhostForwardVector()), -normalVector) * -normalVector;
+                _pGhostList[i]->setGhostForwardVector(iForwardVector);
+                _pGhostList[j]->setGhostForwardVector(jForwardVector);
+
+                // move forward for smooth animation
+                _pGhostList[i]->ghostPosition += _pGhostList[i]->getGhostForwardVector();
+                _pGhostList[j]->ghostPosition += _pGhostList[j]->getGhostForwardVector();
+
+            }
+
+        }
+    }
+}
+
+void A4Engine::_checkGhostHeroCollision()
+{
+    for (Ghost* ghost : _pGhostList)
+    {
+        if (sqrt(pow(_heroPosition.x - ghost->ghostPosition.x, 2) + pow(_heroPosition.z - ghost->ghostPosition.z, 2)) < 2.0f && _heroDead == false  && (!ghost->falling && !ghost->dead))
+        {
+            _heroDead = true;
+            std::cout << "A ghost killed you!" << std::endl;
+        }
+    }
+}
+
+void A4Engine::_fall()
+{
+    if (!_heroDead)
+    {
+        _heroPosition.y -= 1.5f;
+    }
+    if (_heroPosition.y < -150.0f && _heroDead == false)
+    {
+        _heroDead = true;
+        std::cout << "You fell and died!" << std::endl;
+    }
+}
+
+void A4Engine::_renderTextOverlay(const GLdouble fps, const GLdouble fpsAvg) const
+{
+    CSCI441::FontUtils::bindFont();
+
+    const GLint top = mFramebufferHeight;
+
+    constexpr GLuint STR_LEN = 80;
+    char fpsStr[STR_LEN];
+    snprintf(fpsStr, STR_LEN, "%7.3f frames/sec (Avg: %7.3f)", fps, fpsAvg);
+    CSCI441::FontUtils::renderText(fpsStr, 24.f, static_cast<GLfloat>(top - 24 * 1));
+
+    snprintf(fpsStr, STR_LEN, "%7.3f sec/frame  (Avg: %7.3f)", 1000.f / fps, 1000.f / fpsAvg);
+    CSCI441::FontUtils::renderText(fpsStr, 24.f, static_cast<GLfloat>(top - 24 * 2));
+}
+
+void A4Engine::_setLightingParameters() const
+{
+    glm::vec3 direction = glm::vec3(0.0f, -1.0f, 0.0f);
+    glm::vec3 color = (glm::vec3(0.8f, 0.8f, 1.0f));
+    glProgramUniform3fv(_lightingShaderProgram->getShaderProgramHandle(),
+                        _lightingShaderUniformLocations.lightDirection, 1, glm::value_ptr(direction));
+    glProgramUniform3fv(_lightingShaderProgram->getShaderProgramHandle(), _lightingShaderUniformLocations.lightColor, 1,
+                        glm::value_ptr(color));
+}
+
+
+void A4Engine::_computeAndSendMatrixUniforms(const glm::mat4& modelMtx, const glm::mat4& viewMtx,
+                                             const glm::mat4& projMtx) const
+{
+    // precompute the Model-View-Projection matrix on the CPU
+    const glm::mat4 mvpMtx = projMtx * viewMtx * modelMtx;
+    // then send it to the shader on the GPU to apply to every vertex
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.mvpMatrix, mvpMtx);
+    // send model matrix
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.modelMtx, modelMtx);
+
+    glm::mat3 normalMtx = glm::mat3(glm::transpose(glm::inverse(modelMtx)));
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.normalMatrix, normalMtx);
+}
+
+void A4Engine::_computeAndSendTextureMatrixUniforms(const glm::mat4& modelMtx, const glm::mat4& viewMtx,
+                                                    const glm::mat4& projMtx) const
+{
+    // precompute the Model-View-Projection matrix on the CPU
+    const glm::mat4 mvpMtx = projMtx * viewMtx * modelMtx;
+    // then send it to the shader on the GPU to apply to every vertex
+    _textureShaderProgram->setProgramUniform(_textureShaderUniformLocations.mvpMatrix, mvpMtx);
+}
+
+void A4Engine::_sendLightingUniforms(const glm::vec3& cameraPos, const glm::vec3& highlightCol,
+                                     const GLfloat& highlightInt) const
+{
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.cameraPosition, cameraPos);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.highlightColor, highlightCol);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialShininess, highlightInt);
+}
+
+glm::vec2 A4Engine::_getHeroGridCoords()
+{
+    return glm::vec2((int)floor(((_heroPosition.x + WORLD_SIZE) * _rows) / (WORLD_SIZE * 2.0f)), (int)floor(((_heroPosition.z + WORLD_SIZE) * _columns) / (WORLD_SIZE * 2.0f)));
+}
+
+void A4Engine::_placePointLight(const glm::vec3& pointLightPosition, glm::mat4 modelMtx, const glm::mat4& viewMtx,
+                                const glm::mat4& projMtx) const
+{
+    // send point light uniforms
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.pointLightPosition, pointLightPosition);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.pointLightColor,
+                                              glm::vec3(1.0f, 1.0f, 0.0f));
+
+    // draw point light
+    modelMtx = glm::translate(glm::mat4(1.0f), pointLightPosition);
+    _computeAndSendMatrixUniforms(modelMtx, viewMtx, projMtx);
+    glProgramUniform3fv(_lightingShaderProgram->getShaderProgramHandle(), _lightingShaderUniformLocations.materialColor,
+                        1, glm::value_ptr(glm::vec3(1.0f, 1.0f, 0.5f)));
+    CSCI441::drawSolidSphere(1.0f, 16, 16);
+    modelMtx = glm::translate(modelMtx, glm::vec3(0.0f, -1.5f, 0.0f));
+    _computeAndSendMatrixUniforms(modelMtx, viewMtx, projMtx);
+    glProgramUniform3fv(_lightingShaderProgram->getShaderProgramHandle(), _lightingShaderUniformLocations.materialColor,
+                        1, glm::value_ptr(glm::vec3(0.5f, 0.5f, 0.5f)));
+    CSCI441::drawSolidCylinder(0.4f, 0.4f, 1.0f, 16, 16);
+}
+
+void A4Engine::_placeSpotLight(const glm::vec3& spotLightPosition, const glm::vec3& spotLightDirection,
+                               glm::mat4 modelMtx, const glm::mat4& viewMtx, const glm::mat4& projMtx) const
+{
+    // send spotlight uniforms
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.spotLightPosition, spotLightPosition);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.spotLightDirection, spotLightDirection);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.spotLightColor,
+                                              glm::vec3(1.0f, 0.5f, 1.0f));
+}
+
+void A4Engine::run()
+{
+    //  This is our draw loop - all rendering is done here.  We use a loop to keep the window open
+    //	until the user decides to close the window and quit the program.  Without a loop, the
+    //	window will display once and then the program exits.
+    while (!glfwWindowShouldClose(mpWindow))
+    {
+        // check if the window was instructed to be closed
+        glDrawBuffer(GL_BACK); // work with our back frame buffer
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        // clear the current color contents and depth buffer in the window
+
+        // Get the size of our framebuffer.  Ideally this should be the same dimensions as our window, but
+        // when using a Retina display the actual window can be larger than the requested window.  Therefore,
+        // query what the actual size of the window we are rendering to is.
+        GLint framebufferWidth, framebufferHeight;
+        glfwGetFramebufferSize(mpWindow, &framebufferWidth, &framebufferHeight);
+
+        // update the viewport - tell OpenGL we want to render to the whole window
+        glViewport(0, 0, framebufferWidth, framebufferHeight);
+
+        // draw everything to the window
+        _renderScene(_pArcballCam->getViewMatrix(), _pArcballCam->getProjectionMatrix());
+        _renderTextOverlay(this->clockFrame(), this->fpsAverage()); // display FPS information on screen
+        if (_firstPersonMode)
+        {
+            glViewport(0, 0, framebufferWidth / 3, framebufferHeight / 3);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 0, framebufferWidth / 3, framebufferHeight / 3);
+            glClearColor(0.4f, 0.4f, 0.4f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_SCISSOR_TEST);
+            _renderScene(_pFirstPersonCam->getViewMatrix(), _pFirstPersonCam->getProjectionMatrix());
+        }
+
+        // if not dead or won, update scene
+        if (!_heroDead && !_won)
+        {
+            _updateScene();
+        }
+
+        glfwSwapBuffers(mpWindow); // flush the OpenGL commands and make sure they get rendered!
+        glfwPollEvents(); // check for any events and signal to redraw screen
+    }
+}
+
+//*************************************************************************************
+// Callbacks
+
+void A3_keyboard_callback(GLFWwindow* window, const int key, const int scancode, const int action, const int mods)
+{
+    const auto engine = static_cast<A4Engine*>(glfwGetWindowUserPointer(window));
+
+    // pass the key and action through to the engine
+    engine->handleKeyEvent(key, action);
+}
+
+void A3_cursor_callback(GLFWwindow* window, const double x, const double y)
+{
+    const auto engine = static_cast<A4Engine*>(glfwGetWindowUserPointer(window));
+
+    // pass the cursor position through to the engine
+    engine->handleCursorPositionEvent(glm::vec2(x, y));
+}
+
+void A3_mouse_button_callback(GLFWwindow* window, const int button, const int action, const int mods)
+{
+    const auto engine = static_cast<A4Engine*>(glfwGetWindowUserPointer(window));
+
+    // pass the mouse button and action through to the engine
+    engine->handleMouseButtonEvent(button, action);
+}

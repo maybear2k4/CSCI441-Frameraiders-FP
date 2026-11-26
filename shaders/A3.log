@@ -1,0 +1,157 @@
+CSCI441 Log Generated at 
+[INFO]: Using CSCI441 Library v6.1.3.0
+[INFO]: GLFW v3.3.9 initialized
+[INFO]: GLFW Window created
+[INFO]: GLAD initialized v4.1
+[INFO]: OpenGL v4.1 requested
+[INFO]: OpenGL v4.1 created
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | OpenGL Information                                     |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   OpenGL Version:          4.1.0 - Build 32.0.101.6790 |
+[INFO]: |   OpenGL Renderer: Intel(R) RaptorLake-S Mobile Graphics Controller |
+[INFO]: |   OpenGL Vendor:                                 Intel |
+[INFO]: |   Shading Version:          4.10 - Build 32.0.101.6790 |
+[INFO]: |   Number of Extensions:                            246 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 2.0 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Color Attachments:                           8 |
+[INFO]: |   Point Size Range:                      1.00   255.00 |
+[INFO]: |   Point Size Granularity:                       0.1250 |
+[INFO]: |   Line Width Smoothed Range:             0.01  2046.99 |
+[INFO]: |   Line Width Smoothed Granularity:              0.0078 |
+[INFO]: |   Line Width Aliased Range:              1.00  2047.00 |
+[INFO]: |   Max Texture Size:                              16384 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 2.1 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Vertex Attributes:                          16 |
+[INFO]: |   Max # Vertex Uniforms:                          4096 |
+[INFO]: |   Max # Vertex Textures:                            32 |
+[INFO]: |   Max # Vertex Outputs:                            128 |
+[INFO]: |   Max # Fragment Inputs:                           128 |
+[INFO]: |   Max # Fragment Uniforms:                        4096 |
+[INFO]: |   Max # Fragment Textures:                          32 |
+[INFO]: |   Max # Draw Buffers:                                8 |
+[INFO]: |   Max # Textures Combined:                         192 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 3.0 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Transform Feedback Buffers:                  4 |
+[INFO]: |   Max # Transform Separate Attributes:               4 |
+[INFO]: |   Max # Transform Separate Components:               4 |
+[INFO]: |   Max # Transform Interleaved Buffers:             128 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 3.1 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Fragment Uniform Blocks:                    14 |
+[INFO]: |   Max # Vertex Uniform Blocks:                      14 |
+[INFO]: |   Max Uniform Blocks Size:                 65536 bytes |
+[INFO]: |   Max # Combined Uniform Blocks:                    70 |
+[INFO]: |   Max # Uniform Bindings:                           84 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 3.2 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Geometry Uniforms:                        4096 |
+[INFO]: |   Max # Geometry Uniform Blocks:                    14 |
+[INFO]: |   Max # Geometry Textures:                          32 |
+[INFO]: |   Max # Geometry Inputs:                           128 |
+[INFO]: |   Max # Geometry Output Vertices:                  256 |
+[INFO]: |   Max # Geometry Total Output Components:         1024 |
+[INFO]: |   Max # Geometry Outputs:                          128 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 4.0 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Patch Vertices:                             32 |
+[INFO]: |   Max # Tessellation Level:                         64 |
+[INFO]: |   Default Tessellation Outer Levels:        1  1  1  1 |
+[INFO]: |   Default Tessellation Inner Levels:              1  1 |
+[INFO]: |   Max # Tess Control Inputs:                       128 |
+[INFO]: |   Max # Tess Control Uniforms:                    4096 |
+[INFO]: |   Max # Tess Control Uniform Blocks:                14 |
+[INFO]: |   Max # Tess Control Textures:                      32 |
+[INFO]: |   Max # Tess Control Outputs:                      128 |
+[INFO]: |   Max # Tess Evaluation Inputs:                    128 |
+[INFO]: |   Max # Tess Evaluation Uniforms:                 4096 |
+[INFO]: |   Max # Tess Evaluation Uniform Blocks:             14 |
+[INFO]: |   Max # Tess Evaluation Textures:                   32 |
+[INFO]: |   Max # Tess Evaluation Outputs:                   128 |
+[INFO]: |   Max # Geometry Invocations:                       32 |
+[INFO]: |   Max # Vertex Streams:                              4 |
+[INFO]: \--------------------------------------------------------/
+
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | Vertex Shader:                       shaders/A3.v.glsl |
+[ERROR]: Could not open file shaders/A3.v.glsl
+[INFO]: | Fragment Shader:                     shaders/A3.f.glsl |
+[ERROR]: Could not open file shaders/A3.f.glsl
+[INFO]: | Shader Program:                                        |
+[INFO]: |   Program Handle  1: Linker Error                      |
+[INFO]: |   Program Handle 1: Link called without any attached shader objects.
+
+[INFO]: | Program Separable:                                  No |
+[INFO]: \--------------------------------------------------------/
+
+[ERROR]: Could not find attribute "vPos" for Shader Program 1
+[ERROR]: Could not find attribute "vNormal" for Shader Program 1
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | Vertex Shader:                  shaders/texture.v.glsl |
+[ERROR]: Could not open file shaders/texture.v.glsl
+[INFO]: | Fragment Shader:                shaders/texture.f.glsl |
+[ERROR]: Could not open file shaders/texture.f.glsl
+[INFO]: | Shader Program:                                        |
+[INFO]: |   Program Handle  2: Linker Error                      |
+[INFO]: |   Program Handle 2: Link called without any attached shader objects.
+
+[INFO]: | Program Separable:                                  No |
+[INFO]: \--------------------------------------------------------/
+
+[ERROR]: Could not find attribute "vPos" for Shader Program 2
+[ERROR]: Could not find attribute "tCoordAttr" for Shader Program 2
+[ERROR]: Could not find uniform "texMap" for Shader Program 2
+[ERROR mSetupShaders() done]: OpenGL Error (1282): Invalid operation
+[ERROR mSetupBuffers() done]: OpenGL Error (1281): Invalid value
+[ERROR]: Could not load texture map "assets/textures/metal.jpg"
+[ERROR]: Could not load cube map face "assets/textures/px.png"
+[ERROR]: Could not load cube map face "assets/textures/nx.png"
+[ERROR]: Could not load cube map face "assets/textures/py.png"
+[ERROR]: Could not load cube map face "assets/textures/ny.png"
+[ERROR]: Could not load cube map face "assets/textures/pz.png"
+[ERROR]: Could not load cube map face "assets/textures/nz.png"
+[font | ERROR]: Could not open font
+[ERROR]: Could not load font
+[ERROR mSetupScene() done]: OpenGL Error (1282): Invalid operation
+
+[INFO]: Setup complete
+[INFO]: Init Time:    0.558s
+[INFO]: 	GLFW:     0.507s
+[INFO]: 	OpenGL:   0.018s
+[INFO]: 	Shaders:  0.006s
+[INFO]: 	Buffers:  0.022s
+[INFO]: 	Textures: 0.002s
+[INFO]: 	Fonts:    0.002s
+[INFO]: 	Scene:    0.001s
+
+[INFO]: Shutting down.......
+[INFO]: ...deleting cameras.
+[ERROR mCleanupScene() done]: OpenGL Error (1282): Invalid operation
+[INFO]: ...deleting textures
+[INFO]: ...deleting VAOs....
+[INFO]: ...deleting VBOs....
+[INFO]: ...deleting models..
+[INFO]: ...deleting Shaders.
+[INFO]: ...closing window...
+[INFO]: ...closing GLFW.....
+[INFO]: ..shut down complete!
+[INFO]: Shutdown:   0.035s
+[INFO]: 	Scene:    0.002s
+[INFO]: 	Fonts:    0.000s
+[INFO]: 	Textures: 0.000s
+[INFO]: 	Buffers:  0.002s
+[INFO]: 	Shaders:  0.000s
+[INFO]: 	OpenGL:   0.000s
+[INFO]: 	GLFW:     0.031s
