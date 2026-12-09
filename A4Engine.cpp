@@ -125,6 +125,15 @@ void A4Engine::handleKeyEvent(const GLint KEY, const GLint ACTION)
                 _lightingShaderUniformLocations.materialColor
                 );
             }
+            for (EnemyFrog* enemyFrog : _pFrogList)
+            {
+                enemyFrog->setProgramUniformLocations(
+                    _lightingShaderProgram->getShaderProgramHandle(),
+                    _lightingShaderUniformLocations.mvpMatrix,
+                     _lightingShaderUniformLocations.normalMatrix,
+                     _lightingShaderUniformLocations.materialColor
+                );
+            }
             break;
 
         default: break; // suppress CLion warning
@@ -350,7 +359,7 @@ void A4Engine::mSetupBuffers()
                       _lightingShaderUniformLocations.normalMatrix,
                       _lightingShaderUniformLocations.materialColor);
 
-    for (int i = 0; i < 10; i++)
+    for (int i = 0; i < 5; i++)
     {
         Ghost* pGhost = new Ghost(_lightingShaderProgram->getShaderProgramHandle(),
                       _lightingShaderUniformLocations.mvpMatrix,
@@ -367,6 +376,23 @@ void A4Engine::mSetupBuffers()
         }
         pGhost->setGhostForwardVector(glm::normalize(_heroPosition - pGhost->ghostPosition));
         _pGhostList.push_back(pGhost);
+    }
+
+    for (int i = 0; i < 5; i++)
+    {
+        EnemyFrog* pFrog = new EnemyFrog(_lightingShaderProgram->getShaderProgramHandle(),
+                      _lightingShaderUniformLocations.mvpMatrix,
+                      _lightingShaderUniformLocations.normalMatrix,
+                      _lightingShaderUniformLocations.materialColor);
+        while (abs(pFrog->_position.x)<WORLD_SIZE/2.0f)
+        {
+            pFrog->_position.x = RandomGenerator::getRand() * WORLD_SIZE * 2.0f - WORLD_SIZE;
+        }
+        while (abs(pFrog->_position.z)<WORLD_SIZE/2.0f)
+        {
+            pFrog->_position.z = RandomGenerator::getRand() * WORLD_SIZE * 2.0f - WORLD_SIZE;
+        }
+        _pFrogList.push_back(pFrog);
     }
 
     _createGroundBuffers();
@@ -645,6 +671,11 @@ void A4Engine::mCleanupBuffers()
         delete ghost;
         ghost = nullptr;
     }
+    for (EnemyFrog* frog : _pFrogList)
+    {
+        delete frog;
+        frog = nullptr;
+    }
 
     CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupBuffers() done");
 }
@@ -754,6 +785,12 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) 
         ghost->drawGhost(glm::mat4(1.0f), viewMtx, projMtx);
     }
     //// END DRAWING THE GHOSTS ////
+    /////// BEGIN DRAWING THE FROGS ////
+    for (EnemyFrog* frog : _pFrogList)
+    {
+        frog->drawFrog(frog->getModelMtx(), viewMtx, projMtx);
+    }
+    //// END DRAWING THE FROGS ////
 
 }
 
@@ -793,14 +830,26 @@ void A4Engine::_updateScene()
         }
     }
 
+    // move frogs
+    for (EnemyFrog* frog : _pFrogList)
+    {
+        frog->stepToward(_heroPosition);
+    }
+
     // check environment collision
     _checkHeroEnvironmentCollision();
 
     // check ghost-ghost collision
-    _checkGhostGhostCollision();
+    //_checkGhostGhostCollision();
 
     // check ghost-hero collision
-    _checkGhostHeroCollision();
+    //_checkGhostHeroCollision();
+
+    // check enemies colliding with each other
+    _checkEnemiesCollision();
+
+    // check enemies colliding with hero
+    _checkEnemyHeroCollision();
 
     // check if fall needs to start
     if (_heroPosition.x > WORLD_SIZE || _heroPosition.x < -WORLD_SIZE || _heroPosition.z > WORLD_SIZE || _heroPosition.z < -WORLD_SIZE)
@@ -981,6 +1030,111 @@ void A4Engine::_checkGhostGhostCollision()
 
             }
 
+        }
+    }
+}
+
+void A4Engine::_checkEnemiesCollision()
+{
+    for (EnemyFrog* frog : _pFrogList)
+    {
+        for (Ghost* ghost : _pGhostList)
+        {
+            if (ghost->dead) continue;
+
+            glm::vec3 diff = frog->_position - ghost->ghostPosition;
+            diff.y = 0.0f;
+            const float dist = glm::length(diff);
+
+            if (dist < 2.0f && dist > 0.0001f)
+            {
+                const glm::vec3 normal = diff / dist;
+
+                // push both apart along the collision normal
+                const float overlap = 2.0f - dist;
+                frog->_position += normal * (overlap * 0.5f);
+                ghost->ghostPosition -= normal * (overlap * 0.5f);
+
+                // reflect the ghost's direction
+                const glm::vec3 gf = ghost->getGhostForwardVector();
+                ghost->setGhostForwardVector(gf - 2.0f * glm::dot(gf, -normal) * -normal);
+            }
+        }
+    }
+
+    for (size_t i = 0; i < _pFrogList.size(); i++)
+    {
+        for (size_t j = i + 1; j < _pFrogList.size(); j++)
+        {
+            EnemyFrog* a = _pFrogList[i];
+            EnemyFrog* b = _pFrogList[j];
+
+            glm::vec3 diff = a->_position - b->_position;
+            diff.y = 0.0f;
+            const float dist = glm::length(diff);
+
+            if (dist < 2.0f)
+            {
+                // if two frogs are exactly on top of each other, pick an arbitrary direction
+                const glm::vec3 normal = (dist > 0.0001f)
+                    ? diff / dist
+                    : glm::vec3(1.0f, 0.0f, 0.0f);
+
+                // push both apart equally along the collision normal
+                const float overlap = 2.0f - dist;
+                a->_position += normal * (overlap * 0.5f);
+                b->_position -= normal * (overlap * 0.5f);
+            }
+        }
+    }
+
+    for (int i = 0; i < _pGhostList.size(); i++)
+    {
+        for (int j = 0; j < _pGhostList.size(); j++)
+        {
+
+            // dont check marbles against themselves
+            if (i == j) continue;
+
+            // collision check based on radii and position difference
+            if (glm::length(_pGhostList[i]->ghostPosition - _pGhostList[j]->ghostPosition) < 2.0f)
+            {
+                // unstick
+                _pGhostList[i]->ghostPosition -= _pGhostList[i]->getGhostForwardVector();
+                _pGhostList[j]->ghostPosition -= _pGhostList[j]->getGhostForwardVector();
+
+                // calculate new directions, the normal vector is just based on the position difference
+                glm::vec3 normalVector = glm::normalize(_pGhostList[i]->ghostPosition - _pGhostList[j]->ghostPosition);
+                glm::vec3 iForwardVector = _pGhostList[i]->getGhostForwardVector() - 2 * glm::dot((_pGhostList[i]->getGhostForwardVector() - _pGhostList[j]->getGhostForwardVector()), normalVector) * normalVector;
+                glm::vec3 jForwardVector = _pGhostList[j]->getGhostForwardVector() - 2 * glm::dot((_pGhostList[j]->getGhostForwardVector() - _pGhostList[i]->getGhostForwardVector()), -normalVector) * -normalVector;
+                _pGhostList[i]->setGhostForwardVector(iForwardVector);
+                _pGhostList[j]->setGhostForwardVector(jForwardVector);
+
+                // move forward for smooth animation
+                _pGhostList[i]->ghostPosition += _pGhostList[i]->getGhostForwardVector();
+                _pGhostList[j]->ghostPosition += _pGhostList[j]->getGhostForwardVector();
+            }
+        }
+    }
+}
+
+void A4Engine::_checkEnemyHeroCollision()
+{
+    for (Ghost* ghost : _pGhostList)
+    {
+        if (sqrt(pow(_heroPosition.x - ghost->ghostPosition.x, 2) + pow(_heroPosition.z - ghost->ghostPosition.z, 2)) < 2.0f && _heroDead == false  && (!ghost->falling && !ghost->dead))
+        {
+            _heroDead = true;
+            std::cout << "A ghost killed you!" << std::endl;
+        }
+    }
+
+    for (EnemyFrog* frog : _pFrogList)
+    {
+        if (sqrt(pow(_heroPosition.x - frog->_position.x, 2) + pow(_heroPosition.z - frog->_position.z, 2)) < 2.0f && _heroDead == false)
+        {
+            _heroDead = true;
+            std::cout << "A frog killed you!" << std::endl;
         }
     }
 }

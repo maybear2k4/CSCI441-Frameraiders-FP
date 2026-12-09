@@ -9,6 +9,7 @@
 
 #include "Hero.h"
 #include "Ghost.h"
+#include "EnemyFrog.h"
 
 class A4Engine final : public CSCI441::OpenGLEngine {
 public:
@@ -70,6 +71,10 @@ private:
     void _checkGhostGhostCollision();
     /// \brief checks collision with ghosts and the hero
     void _checkGhostHeroCollision();
+    /// \brief checks collision with enemies
+    void _checkEnemyHeroCollision();
+    /// \brief checks collision with enemies and the hero
+    void _checkEnemiesCollision();
 
     /// \brief make the hero fall
     void _fall();
@@ -160,6 +165,7 @@ private:
     Hero* _pHero;
 
     std::vector<Ghost*> _pGhostList;
+    std::vector<EnemyFrog*> _pFrogList;
 
     /// \brief position of the goal
     glm::vec3 _goalPosition;
