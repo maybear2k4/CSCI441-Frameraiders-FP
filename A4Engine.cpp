@@ -390,7 +390,7 @@ void A4Engine::mSetupBuffers()
         _pGhostList.push_back(pGhost);
     }
 
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 14; i++)
     {
         EnemyFrog* pFrog = new EnemyFrog(_lightingShaderProgram->getShaderProgramHandle(),
                       _lightingShaderUniformLocations.mvpMatrix,
@@ -889,7 +889,17 @@ void A4Engine::_updateScene()
     // move frogs
     for (EnemyFrog* frog : _pFrogList)
     {
+
+        const float FROG_RADIUS = 1.0f;
+
+        const glm::vec3 prev = frog->_position;
         frog->stepToward(_heroPosition);
+        const glm::vec3 next = frog->_position;
+
+        if (_checkEnemyWallCollision(glm::vec2(next.x, next.z), FROG_RADIUS))
+        {
+                frog->_position = prev;
+        }
     }
 
     // check environment collision
@@ -992,6 +1002,44 @@ void A4Engine::_updateScene()
     {
         _pArcballCam->rotate(-_arcCameraSpeed.y, 0.0f);
     }
+}
+
+bool A4Engine::_checkEnemyWallCollision(const glm::vec2 circleCenter, const float radius) const
+{
+    if (_rows <= 0 || _columns <= 0) return false;
+
+    // get block dimensions
+    const glm::vec2 boxSize(WORLD_SIZE * 2.0f / _rows, WORLD_SIZE * 2.0f / _columns);
+    const glm::vec2 halfBlock = boxSize / 2.0f;
+
+    // grid cell the circle is in, then check it and its neighbours
+    const int gx = static_cast<int>(std::floor((circleCenter.x + WORLD_SIZE) / boxSize.x));
+    const int gz = static_cast<int>(std::floor((circleCenter.y + WORLD_SIZE) / boxSize.y));
+
+    for (int i = gx - 1; i <= gx + 1; i++)
+    {
+        for (int j = gz - 1; j <= gz + 1; j++)
+        {
+            if (i < 0 || i >= _rows || j < 0 || j >= _columns)
+                continue;
+            if (_map[i][j] != 1)
+                continue;
+
+            // box position and center
+            const glm::vec2 boxPos(i * boxSize.x - WORLD_SIZE, j * boxSize.y - WORLD_SIZE);
+            const glm::vec2 boxCenter = boxPos + halfBlock;
+
+            // difference vector clamped
+            const glm::vec2 diff = circleCenter - boxCenter;
+            const glm::vec2 clamped = glm::clamp(diff, -halfBlock, halfBlock);
+
+            // closest point on box
+            const glm::vec2 closest = boxCenter + clamped;
+
+            if (glm::length(closest - circleCenter) < radius) return true;
+        }
+    }
+    return false;
 }
 
 void A4Engine::_checkHeroEnvironmentCollision()
