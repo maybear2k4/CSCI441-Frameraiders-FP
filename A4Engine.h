@@ -10,6 +10,7 @@
 #include "Hero.h"
 #include "Ghost.h"
 #include "EnemyFrog.h"
+#include "Skull.h"
 
 class A4Engine final : public CSCI441::OpenGLEngine {
 public:
@@ -61,7 +62,7 @@ private:
     /// \brief draws everything to the scene from a particular point of view
     /// \param viewMtx the current view matrix for our camera
     /// \param projMtx the current projection matrix for our camera
-    void _renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) const;
+    void _renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx);
     /// \brief handles moving our FreeCam as determined by keyboard input
     void _updateScene();
 
@@ -166,6 +167,7 @@ private:
 
     std::vector<Ghost*> _pGhostList;
     std::vector<EnemyFrog*> _pFrogList;
+    std::vector<Skull*> _pSkullList;
 
     /// \brief position of the goal
     glm::vec3 _goalPosition;
@@ -277,17 +279,29 @@ private:
 
     } _lightingShaderAttributeLocations;
 
+    CSCI441::ShaderProgram* _billboardShaderProgram;
+    struct BillboardShaderUniformLocations {
+        GLint mvMatrix;
+        GLint pMatrix;
+        GLint image;
+    } _billboardShaderUniformLocations;
+    struct BillboardShaderAttributeLocations {
+        GLint vPos;
+    } _billboardShaderAttributeLocations;
+
     //***************************************************************************
     // Texture Information
 
     /// \desc total number of textures in our scene
-    static constexpr GLuint NUM_TEXTURES = 2;
+    static constexpr GLuint NUM_TEXTURES = 3;
     /// \desc used to index through our texture array to give named access
     enum TEXTURE_ID {
         /// \desc metal texture
         GRASS = 0,
         /// \desc sky texture
-        SKY = 1
+        SKY = 1,
+        /// \desc flame particle texture
+        FLAME = 2
     };
     /// \desc texture handles for our textures
     GLuint _texHandles[NUM_TEXTURES] = {0};

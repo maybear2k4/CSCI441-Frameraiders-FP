@@ -122,5 +122,5 @@ void Ghost::chase(glm::vec3 chaseCoords)
             _ghostPivotAngle -= 0.01f;
         }
     }
-    ghostPosition += 0.2f * getGhostForwardVector();
+    ghostPosition += 0.1f * getGhostForwardVector();
 }

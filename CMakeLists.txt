@@ -7,6 +7,12 @@ set(SOURCE_FILES main.cpp A4Engine.cpp A4Engine.h ArcballCam.hpp
         Ghost.cpp
         Ghost.h
         Ghost.cpp
+        EnemyFrog.h
+        EnemyFrog.cpp
+        Skull.h
+        Skull.cpp
+        Particle.h
+        Particle.cpp
 )
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})
 

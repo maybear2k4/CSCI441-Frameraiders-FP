@@ -51,7 +51,7 @@ A4Engine::A4Engine()
     : CSCI441::OpenGLEngine(4, 1, 640, 480, "A3: 3D Character w/ Arcball Cam"),
       _mousePosition({MOUSE_UNINITIALIZED, MOUSE_UNINITIALIZED}),
       _leftMouseButtonState(GLFW_RELEASE),
-      _firstPersonMode(false),
+      _firstPersonMode(true),
       _fKeyPressed(false),
       _pArcballCam(nullptr),
       _pFirstPersonCam(nullptr),
@@ -72,6 +72,9 @@ A4Engine::A4Engine()
       _lightingShaderProgram(nullptr),
       _lightingShaderUniformLocations({-1, -1}),
       _lightingShaderAttributeLocations({-1}),
+      _billboardShaderProgram(nullptr),
+      _billboardShaderUniformLocations({-1, -1}),
+      _billboardShaderAttributeLocations({-1}),
       _textureShaderProgram(nullptr),
       _textureShaderUniformLocations({-1}),
       _textureShaderAttributeLocations({-1, -1})
@@ -170,8 +173,7 @@ void A4Engine::handleCursorPositionEvent(const glm::vec2 currMousePosition)
         else
         // arcball rotate with click and drag
         {
-            _pArcballCam->rotate((currMousePosition.x - _mousePosition.x) * 0.005f,
-                                     (_mousePosition.y - currMousePosition.y) * 0.005f);
+            _pArcballCam->rotate((currMousePosition.x - _mousePosition.x) * 0.005f, 0.f);
         }
     }
 
@@ -228,6 +230,14 @@ void A4Engine::mSetupShaders()
     _lightingShaderUniformLocations.spotLightDirection = _lightingShaderProgram->getUniformLocation(
         "spotLightDirection");
 
+    // particle shader
+    _billboardShaderProgram = new CSCI441::ShaderProgram("shaders/particle.v.glsl", "shaders/particle.g.glsl", "shaders/particle.f.glsl");
+    _billboardShaderUniformLocations.mvMatrix = _billboardShaderProgram->getUniformLocation("mvMatrix");
+    _billboardShaderUniformLocations.pMatrix = _billboardShaderProgram->getUniformLocation("pMatrix");
+    _billboardShaderUniformLocations.image = _billboardShaderProgram->getUniformLocation("image");
+    _billboardShaderAttributeLocations.vPos = _billboardShaderProgram->getAttributeLocation("vPos");
+    _billboardShaderProgram->setProgramUniform(_billboardShaderUniformLocations.image, 0);
+
     // texture shader
     _textureShaderProgram = new CSCI441::ShaderProgram("shaders/texture.v.glsl", "shaders/texture.f.glsl");
     _textureShaderUniformLocations.mvpMatrix = _textureShaderProgram->getUniformLocation("mvpMatrix");
@@ -258,6 +268,8 @@ void A4Engine::mSetupTextures()
     _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_NEGATIVE_Y);
     _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_POSITIVE_Z);
     _loadAndRegisterCubeTexture("assets/textures/leaves.jpg", GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);
+
+    _texHandles[TEXTURE_ID::FLAME] = _loadAndRegisterTexture("assets/textures/flame.png");
 
     CSCI441::OpenGLUtils::checkOpenGLErrors("mSetupTextures() done");
 }
@@ -394,6 +406,17 @@ void A4Engine::mSetupBuffers()
         }
         _pFrogList.push_back(pFrog);
     }
+
+    _pSkullList.push_back(new Skull(_lightingShaderProgram->getShaderProgramHandle(),
+                                    _lightingShaderUniformLocations.mvpMatrix,
+                                    _lightingShaderUniformLocations.normalMatrix,
+                                    _lightingShaderUniformLocations.materialColor,
+                                    _lightingShaderUniformLocations.cameraPosition,
+                                    _lightingShaderUniformLocations.materialShininess,
+                                    _lightingShaderUniformLocations.highlightColor,
+                                    glm::vec3(60.f, 0.f, 0.f),
+                                    glm::vec3(0.f, 0.f, 1.f)));
+
 
     _createGroundBuffers();
 
@@ -576,14 +599,14 @@ void A4Engine::mSetupScene()
 
     _pArcballCam = new ArcballCam(20.0f, 60.0f);
     _pArcballCam->setLookAtPoint(_heroPosition);
-    _pArcballCam->setPhi(2.5f*glm::pi<float>()/4.0f);
+    _pArcballCam->setPhi(glm::pi<float>());
     _pArcballCam->setTheta(glm::pi<float>());
-    _pArcballCam->setRadius(40.0f);
+    _pArcballCam->setRadius(60.0f);
     _pArcballCam->recomputeOrientation();
     _arcCameraSpeed = glm::vec2(0.25f, 0.02f);
 
     _pFirstPersonCam = new CSCI441::FreeCam();
-    _pFirstPersonCam->setPosition(_heroPosition + 3.0f * _pHero->getHeroForwardVector() + glm::vec3(0.0f, 5.0f, 0.0f));
+    _pFirstPersonCam->setPosition(_heroPosition + glm::vec3(0.0f, 5.0f, 0.0f));
     _pFirstPersonCam->setTheta(atan2f(_pHero->getHeroForwardVector().x, -_pHero->getHeroForwardVector().z));
     _pFirstPersonCam->setPhi(glm::pi<float>() / 2.0f);
     _pFirstPersonCam->recomputeOrientation();
@@ -676,6 +699,10 @@ void A4Engine::mCleanupBuffers()
         delete frog;
         frog = nullptr;
     }
+    for (auto skull : _pSkullList) {
+        delete skull;
+        skull = nullptr;
+    }
 
     CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupBuffers() done");
 }
@@ -701,7 +728,7 @@ void A4Engine::mCleanupFonts()
 //*************************************************************************************
 // Rendering / Drawing Functions - this is where the magic happens!
 
-void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) const
+void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx)
 {
     // use texture shader, just for skybox and blocks
     _textureShaderProgram->useProgram();
@@ -731,7 +758,7 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) 
     const glm::mat4 groundModelMtx = glm::scale(glm::mat4(1.0f), glm::vec3(WORLD_SIZE, 1.0f, WORLD_SIZE));
     _computeAndSendMatrixUniforms(groundModelMtx, viewMtx, projMtx);
     constexpr glm::vec3 groundColor(0.1f, 0.2f, 0.1f);
-    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(0.0f, 0.0f, 0.0f), 0.0f);
+    _sendLightingUniforms(_pFirstPersonCam->getPosition(), glm::vec3(0.0f, 0.0f, 0.0f), 0.0f);
     _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialColor, groundColor);
 
     glBindVertexArray(_groundVAO);
@@ -741,7 +768,7 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) 
     //// BEGIN DRAWING THE GOAL ////
     const glm::mat4 goalModelMtx = glm::translate(glm::mat4(1.0f), _goalPosition);
     _computeAndSendMatrixUniforms(goalModelMtx, viewMtx, projMtx);
-    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(0.2f, 0.2f, 0.2f), 0.3f);
+    _sendLightingUniforms(_pFirstPersonCam->getPosition(), glm::vec3(0.2f, 0.2f, 0.2f), 0.3f);
     _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialColor, glm::vec3(0.0f, 0.0f, 0.0f));
     CSCI441::drawSolidCylinder(10.0f, 10.0f, 1.0f, 16, 16);
     //// END DRAWING THE GOAL ////
@@ -750,7 +777,7 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) 
     glm::mat4 pyramidMtx = glm::translate(glm::mat4(1.0f), glm::vec3(PYRAMID_CENTER_X, 0.0f, PYRAMID_CENTER_Z));
     pyramidMtx = glm::scale(pyramidMtx, glm::vec3(PYRAMID_HALF_BASE, PYRAMID_HEIGHT, PYRAMID_HALF_BASE));
     _computeAndSendMatrixUniforms(pyramidMtx, viewMtx, projMtx);
-    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(0.3f, 0.3f, 0.3f), 0.4f);
+    _sendLightingUniforms(_pFirstPersonCam->getPosition(), glm::vec3(0.3f, 0.3f, 0.3f), 0.4f);
 
     _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialColor,
                                               glm::vec3(0.5f, 0.5f, 0.52f));
@@ -761,7 +788,7 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) 
 
     //// BEGIN DRAWING THE HERO ////
     // hero lighting
-    _sendLightingUniforms(_pArcballCam->getPosition(), glm::vec3(1.0f, 1.0f, 1.0f), 16.0f);
+    _sendLightingUniforms(_pFirstPersonCam->getPosition(), glm::vec3(1.0f, 1.0f, 1.0f), 16.0f);
     glm::mat4 modelMtx(1.0f);
     // translate the hero to its position
     modelMtx = glm::translate(modelMtx, _heroPosition);
@@ -791,6 +818,35 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx) 
         frog->drawFrog(frog->getModelMtx(), viewMtx, projMtx);
     }
     //// END DRAWING THE FROGS ////
+
+    //// BEGIN DRAWING THE SKULLS ////
+    for (auto &skull : _pSkullList) skull->drawSkull(glm::mat4(1.f), viewMtx, projMtx);
+
+    _billboardShaderProgram->useProgram();
+    glDepthMask(GL_FALSE);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _texHandles[TEXTURE_ID::FLAME]);
+    for (auto &skull : _pSkullList) {
+        const glm::mat4 mvMtx = viewMtx * glm::translate(glm::mat4(1.0f), skull->getPosition());
+        _billboardShaderProgram->setProgramUniform( _billboardShaderUniformLocations.mvMatrix, mvMtx );
+        _billboardShaderProgram->setProgramUniform( _billboardShaderUniformLocations.pMatrix, projMtx );
+        GLuint vao, vbo, ibo;
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &vbo);
+        glGenBuffers(1, &ibo);
+        GLushort indices[3];
+        skull->computeParticleInfo(vao, vbo, ibo, _billboardShaderAttributeLocations.vPos, indices);
+        glBindVertexArray(vao);
+
+        glDrawElements( GL_POINTS, 3, GL_UNSIGNED_SHORT, (void*)0 );
+
+        glBindVertexArray(0);
+        glDeleteVertexArrays(1, &vao);
+        glDeleteBuffers(1, &vbo);
+        glDeleteBuffers(1, &ibo);
+    }
+    glDepthMask(GL_TRUE);
+    //// END DRAWING THE SKULLS ////
 
 }
 
@@ -851,6 +907,11 @@ void A4Engine::_updateScene()
     // check enemies colliding with hero
     _checkEnemyHeroCollision();
 
+    for (auto &skull : _pSkullList) {
+        skull->update();
+        skull->move(_heroPosition);
+    }
+
     // check if fall needs to start
     if (_heroPosition.x > WORLD_SIZE || _heroPosition.x < -WORLD_SIZE || _heroPosition.z > WORLD_SIZE || _heroPosition.z < -WORLD_SIZE)
     {
@@ -874,17 +935,6 @@ void A4Engine::_updateScene()
     _pFirstPersonCam->setPosition(_heroPosition + 3.0f * _pHero->getHeroForwardVector() + glm::vec3(0.0f, 5.0f, 0.0f));
     _pFirstPersonCam->setTheta(atan2f(_pHero->getHeroForwardVector().x, -_pHero->getHeroForwardVector().z));
     _pFirstPersonCam->recomputeOrientation();
-
-    // toggle first person
-    if (_keys[GLFW_KEY_F] && !_fKeyPressed)
-    {
-        _firstPersonMode = !_firstPersonMode;
-        _fKeyPressed = true;
-    }
-    if (!_keys[GLFW_KEY_F])
-    {
-        _fKeyPressed = false;
-    }
 
     // fly
     if (_keys[GLFW_KEY_SPACE])
@@ -941,16 +991,6 @@ void A4Engine::_updateScene()
     if (_keys[GLFW_KEY_LEFT])
     {
         _pArcballCam->rotate(-_arcCameraSpeed.y, 0.0f);
-    }
-    // up
-    if (_keys[GLFW_KEY_UP])
-    {
-        _pArcballCam->rotate(0.0f, _arcCameraSpeed.y);
-    }
-    // down
-    if (_keys[GLFW_KEY_DOWN])
-    {
-        _pArcballCam->rotate(0.0f, -_arcCameraSpeed.y);
     }
 }
 
@@ -1137,6 +1177,13 @@ void A4Engine::_checkEnemyHeroCollision()
             std::cout << "A frog killed you!" << std::endl;
         }
     }
+
+    for (auto &skull : _pSkullList) {
+        if (sqrt(pow(_heroPosition.x - skull->getPosition().x, 2) + pow(_heroPosition.z - skull->getPosition().z, 2)) < 3.0f && _heroDead == false) {
+            _heroDead = true;
+            std::cout << "A skull killed you!" << std::endl;
+        }
+    }
 }
 
 void A4Engine::_checkGhostHeroCollision()
@@ -1279,7 +1326,7 @@ void A4Engine::run()
         glViewport(0, 0, framebufferWidth, framebufferHeight);
 
         // draw everything to the window
-        _renderScene(_pArcballCam->getViewMatrix(), _pArcballCam->getProjectionMatrix());
+        _renderScene(_pFirstPersonCam->getViewMatrix(), _pFirstPersonCam->getProjectionMatrix());
         _renderTextOverlay(this->clockFrame(), this->fpsAverage()); // display FPS information on screen
         if (_firstPersonMode)
         {
@@ -1289,7 +1336,7 @@ void A4Engine::run()
             glClearColor(0.4f, 0.4f, 0.4f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glDisable(GL_SCISSOR_TEST);
-            _renderScene(_pFirstPersonCam->getViewMatrix(), _pFirstPersonCam->getProjectionMatrix());
+            _renderScene(_pArcballCam->getViewMatrix(), _pArcballCam->getProjectionMatrix());
         }
 
         // if not dead or won, update scene

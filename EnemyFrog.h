@@ -81,7 +81,7 @@ private:
     /// \brief one rotation step
     const GLfloat _legAngleRotationSpeed;
 
-    GLfloat _speed = 1.0f;
+    GLfloat _speed = 0.5f;
     GLfloat _stepDistance = 0.1f;
     // hitbox radius
     GLfloat _radius = 0.2f;
