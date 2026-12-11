@@ -11,6 +11,7 @@
 #include "Ghost.h"
 #include "EnemyFrog.h"
 #include "Skull.h"
+#include "Star.h"
 
 class A4Engine final : public CSCI441::OpenGLEngine {
 public:
@@ -74,6 +75,8 @@ private:
     void _checkGhostHeroCollision();
     /// \brief checks collision with enemies
     void _checkEnemyHeroCollision();
+    /// \brief true if circle overlaps a wall
+    bool _checkEnemyWallCollision(glm::vec2 circleCenter, float radius) const;
     /// \brief checks collision with enemies and the hero
     void _checkEnemiesCollision();
 
@@ -122,6 +125,33 @@ private:
     /// \param fpsAvg frames per second average over last 10 frames
     void _renderTextOverlay(GLdouble fps, GLdouble fpsAvg) const;
 
+    /// \brief evaluates a 2D cubic Bezier curve
+    static glm::vec2 _evalCubicBezier(const glm::vec2& p0, const glm::vec2& p1,
+                                      const glm::vec2& p2, const glm::vec2& p3, GLfloat t);
+    /// \brief figure-eight flashlight sway path, t in [0,1)
+    static glm::vec2 _evalFlashlightSwayCurve(GLfloat t);
+    void _updateFlashlightSway(bool heroIsMoving);
+
+    void _updatePyramidIdleTimer();
+    void _renderEasterEggText() const;
+
+    void _createStarBuffers();
+    /// \brief spawns stars on reachable open cells
+    void _spawnStars();
+    void _updateStars();
+    void _moveStarWithWallSliding(Star* pStar, const glm::vec3& step) const;
+    /// \brief pushes star out unless into a wall
+    void _pushStarAwayFrom(Star* pStar, glm::vec2 otherXZ, GLfloat minDistance, GLfloat share) const;
+    void _drawStarBodies(const glm::mat4& viewMtx, const glm::mat4& projMtx) const;
+    void _drawStarGlow(const glm::mat4& viewMtx, const glm::mat4& projMtx);
+
+    glm::ivec2 _worldToCell(const glm::vec3& worldPos) const;
+    glm::vec3 _cellCenter(GLint i, GLint j) const;
+    /// \brief in bounds and not a bush
+    bool _isOpenCell(GLint i, GLint j) const;
+    /// \brief BFS step counts, -1 if unreachable
+    void _computeMazeDistances(glm::ivec2 fromCell, std::vector<std::vector<GLint>>& distances) const;
+
     //***************************************************************************
     // Engine State Information
 
@@ -168,6 +198,7 @@ private:
     std::vector<Ghost*> _pGhostList;
     std::vector<EnemyFrog*> _pFrogList;
     std::vector<Skull*> _pSkullList;
+    std::vector<Star*> _pStarList;
 
     /// \brief position of the goal
     glm::vec3 _goalPosition;
@@ -184,6 +215,29 @@ private:
     bool _heroDead;
     /// \brief if the hero won the game
     bool _won;
+
+    GLfloat _flashlightPhase;
+    /// \brief 0 = still, 1 = full sway
+    GLfloat _flashlightSwayAmount;
+    glm::vec2 _flashlightOffset;
+    static constexpr GLfloat FLASHLIGHT_PHASE_STEP = 0.02f;
+    static constexpr GLfloat FLASHLIGHT_SIDE_SWAY = 0.08f;
+    static constexpr GLfloat FLASHLIGHT_VERTICAL_SWAY = 0.05f;
+    static constexpr GLfloat FLASHLIGHT_POSITION_SWAY = 0.3f;
+
+    GLdouble _lastUpdateTime;
+    GLdouble _pyramidIdleSeconds;
+    /// \brief -1 until the message appears
+    GLdouble _easterEggShownAt;
+    bool _easterEggTriggered;
+    static constexpr GLdouble EASTER_EGG_WAIT_SECONDS = 120.0;
+    static constexpr GLdouble EASTER_EGG_DISPLAY_SECONDS = 4.0;
+
+    static constexpr GLuint NUM_STARS = 2;
+    static constexpr GLfloat STAR_MIN_SPAWN_DISTANCE = 60.0f;
+    /// \brief maze distances from the hero's cell
+    std::vector<std::vector<GLint>> _starPathDistances;
+    glm::ivec2 _starPathFromCell;
 
     /// \brief the size of the world (controls the ground size and locations of buildings)
     static constexpr GLfloat WORLD_SIZE = 150.0f;
@@ -288,6 +342,25 @@ private:
     struct BillboardShaderAttributeLocations {
         GLint vPos;
     } _billboardShaderAttributeLocations;
+
+    CSCI441::ShaderProgram* _starShaderProgram;
+    struct StarShaderUniformLocations {
+        GLint viewMtx;
+        GLint projMtx;
+        GLint glowColor;
+    } _starShaderUniformLocations;
+    struct StarShaderAttributeLocations {
+        GLint vCenter;
+        GLint vOffset;
+        GLint vSize;
+        GLint vAlpha;
+    } _starShaderAttributeLocations;
+    GLuint _starGlowVAO;
+    GLuint _starGlowVBO;
+    std::vector<StarParticleVertex> _starParticleScratch;
+    GLuint _starMeshVAO;
+    GLuint _starMeshVBO;
+    GLsizei _numStarMeshPoints;
 
     //***************************************************************************
     // Texture Information

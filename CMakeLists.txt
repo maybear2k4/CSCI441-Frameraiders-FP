@@ -13,16 +13,19 @@ set(SOURCE_FILES main.cpp A4Engine.cpp A4Engine.h ArcballCam.hpp
         Skull.cpp
         Particle.h
         Particle.cpp
+        Star.h
+        Star.cpp
 )
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})
 
 # Windows with MinGW Installations
+# Windows with MinGW Installations
 if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows" AND MINGW )
     # if working on Windows but not in the lab
     # update the include directory location
-    include_directories("C:/mingw64/x86_64-w64-mingw32/include")
+    include_directories("Z:/CSCI441/include")
     # update the lib directory location
-    target_link_directories(${PROJECT_NAME} PUBLIC "C:/mingw64/x86_64-w64-mingw32/lib")
+    target_link_directories(${PROJECT_NAME} PUBLIC "Z:/CSCI441/lib")
     target_link_libraries(${PROJECT_NAME} opengl32 glfw3 glad gdi32 freetype)
 # OS X Installations
 elseif( APPLE AND ${CMAKE_SYSTEM_NAME} MATCHES "Darwin" )

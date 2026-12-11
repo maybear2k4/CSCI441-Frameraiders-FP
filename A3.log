@@ -1,0 +1,229 @@
+CSCI441 Log Generated at 
+[INFO]: Using CSCI441 Library v6.1.3.0
+[INFO]: GLFW v3.3.9 initialized
+[INFO]: GLFW Window created
+[INFO]: GLAD initialized v4.1
+[INFO]: OpenGL v4.1 requested
+[INFO]: OpenGL v4.1 created
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | OpenGL Information                                     |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   OpenGL Version:          4.1.0 - Build 32.0.101.7088 |
+[INFO]: |   OpenGL Renderer: Intel(R) RaptorLake-S Mobile Graphics Controller |
+[INFO]: |   OpenGL Vendor:                                 Intel |
+[INFO]: |   Shading Version:          4.10 - Build 32.0.101.7088 |
+[INFO]: |   Number of Extensions:                            247 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 2.0 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Color Attachments:                           8 |
+[INFO]: |   Point Size Range:                      1.00   255.00 |
+[INFO]: |   Point Size Granularity:                       0.1250 |
+[INFO]: |   Line Width Smoothed Range:             0.01  2046.99 |
+[INFO]: |   Line Width Smoothed Granularity:              0.0078 |
+[INFO]: |   Line Width Aliased Range:              1.00  2047.00 |
+[INFO]: |   Max Texture Size:                              16384 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 2.1 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Vertex Attributes:                          16 |
+[INFO]: |   Max # Vertex Uniforms:                          4096 |
+[INFO]: |   Max # Vertex Textures:                            32 |
+[INFO]: |   Max # Vertex Outputs:                            128 |
+[INFO]: |   Max # Fragment Inputs:                           128 |
+[INFO]: |   Max # Fragment Uniforms:                        4096 |
+[INFO]: |   Max # Fragment Textures:                          32 |
+[INFO]: |   Max # Draw Buffers:                                8 |
+[INFO]: |   Max # Textures Combined:                         192 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 3.0 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Transform Feedback Buffers:                  4 |
+[INFO]: |   Max # Transform Separate Attributes:               4 |
+[INFO]: |   Max # Transform Separate Components:               4 |
+[INFO]: |   Max # Transform Interleaved Buffers:             128 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 3.1 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Fragment Uniform Blocks:                    14 |
+[INFO]: |   Max # Vertex Uniform Blocks:                      14 |
+[INFO]: |   Max Uniform Blocks Size:                 65536 bytes |
+[INFO]: |   Max # Combined Uniform Blocks:                    70 |
+[INFO]: |   Max # Uniform Bindings:                           84 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 3.2 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Geometry Uniforms:                        4096 |
+[INFO]: |   Max # Geometry Uniform Blocks:                    14 |
+[INFO]: |   Max # Geometry Textures:                          32 |
+[INFO]: |   Max # Geometry Inputs:                           128 |
+[INFO]: |   Max # Geometry Output Vertices:                  256 |
+[INFO]: |   Max # Geometry Total Output Components:         1024 |
+[INFO]: |   Max # Geometry Outputs:                          128 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | OpenGL 4.0 Settings                                    |
+[INFO]: |--------------------------------------------------------|
+[INFO]: |   Max # Patch Vertices:                             32 |
+[INFO]: |   Max # Tessellation Level:                         64 |
+[INFO]: |   Default Tessellation Outer Levels:        1  1  1  1 |
+[INFO]: |   Default Tessellation Inner Levels:              1  1 |
+[INFO]: |   Max # Tess Control Inputs:                       128 |
+[INFO]: |   Max # Tess Control Uniforms:                    4096 |
+[INFO]: |   Max # Tess Control Uniform Blocks:                14 |
+[INFO]: |   Max # Tess Control Textures:                      32 |
+[INFO]: |   Max # Tess Control Outputs:                      128 |
+[INFO]: |   Max # Tess Evaluation Inputs:                    128 |
+[INFO]: |   Max # Tess Evaluation Uniforms:                 4096 |
+[INFO]: |   Max # Tess Evaluation Uniform Blocks:             14 |
+[INFO]: |   Max # Tess Evaluation Textures:                   32 |
+[INFO]: |   Max # Tess Evaluation Outputs:                   128 |
+[INFO]: |   Max # Geometry Invocations:                       32 |
+[INFO]: |   Max # Vertex Streams:                              4 |
+[INFO]: \--------------------------------------------------------/
+
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | Vertex Shader:                       shaders/A3.v.glsl |
+[INFO]: |   Shader  Handle  1: Compiled Successfully             |
+[INFO]: | Fragment Shader:                     shaders/A3.f.glsl |
+[INFO]: |   Shader  Handle  2: Compiled Successfully             |
+[INFO]: | Shader Program:                                        |
+[INFO]: |   Program Handle  3: Linked Successfully               |
+[INFO]: | Program Separable:                                  No |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_ATTRIBUTES:                                2 |
+[INFO]: |   0) type: vec3            name: vNormal       loc:  1 |
+[INFO]: |   1) type: vec3            name: vPos          loc:  0 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_UNIFORMS:                                 12 |
+[INFO]: |   0) type: mat4            name: modelMtx      loc:  1 |
+[INFO]: |   1) type: mat4            name: mvpMatrix     loc:  0 |
+[INFO]: |   2) type: mat3            name: normalMatrix  loc:  2 |
+[INFO]: |   3) type: vec3            name: cameraPosition loc:  3 |
+[INFO]: |   4) type: vec3            name: highlightColor loc:  8 |
+[INFO]: |   5) type: vec3            name: lightColor    loc:  5 |
+[INFO]: |   6) type: vec3            name: lightDirection loc:  4 |
+[INFO]: |   7) type: vec3            name: materialColor loc:  6 |
+[INFO]: |   8) type: float           name: materialShininess loc:  7 |
+[INFO]: |   9) type: vec3            name: spotLightColor loc: 11 |
+[INFO]: |  10) type: vec3            name: spotLightDirection loc: 10 |
+[INFO]: |  11) type: vec3            name: spotLightPosition loc:  9 |
+[INFO]: \--------------------------------------------------------/
+
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | Vertex Shader:                 shaders/particle.v.glsl |
+[INFO]: |   Shader  Handle  1: Compiled Successfully             |
+[INFO]: | Geometry Shader:               shaders/particle.g.glsl |
+[INFO]: |   Shader  Handle  2: Compiled Successfully             |
+[INFO]: | Fragment Shader:               shaders/particle.f.glsl |
+[INFO]: |   Shader  Handle  4: Compiled Successfully             |
+[INFO]: | Shader Program:                                        |
+[INFO]: |   Program Handle  5: Linked Successfully               |
+[INFO]: | Program Separable:                                  No |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GEOMETRY SHADER PRIMITIVE I/O                          |
+[INFO]: |   Input Type:                                   Points |
+[INFO]: |   Output Type:                          Triangle Strip |
+[INFO]: |   Max Vertices Out:                                  4 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_ATTRIBUTES:                                1 |
+[INFO]: |   0) type: vec3            name: vPos          loc:  0 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_UNIFORMS:                                  3 |
+[INFO]: |   0) type: mat4            name: mvMatrix      loc:  0 |
+[INFO]: |   1) type: mat4            name: pMatrix       loc:  1 |
+[INFO]: |   2) type: sampler2D       name: image         loc:  2 |
+[INFO]: \--------------------------------------------------------/
+
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | Vertex Shader:                     shaders/star.v.glsl |
+[INFO]: |   Shader  Handle  1: Compiled Successfully             |
+[INFO]: | Geometry Shader:                   shaders/star.g.glsl |
+[INFO]: |   Shader  Handle  2: Compiled Successfully             |
+[INFO]: | Fragment Shader:                   shaders/star.f.glsl |
+[INFO]: |   Shader  Handle  4: Compiled Successfully             |
+[INFO]: | Shader Program:                                        |
+[INFO]: |   Program Handle  6: Linked Successfully               |
+[INFO]: | Program Separable:                                  No |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GEOMETRY SHADER PRIMITIVE I/O                          |
+[INFO]: |   Input Type:                                   Points |
+[INFO]: |   Output Type:                          Triangle Strip |
+[INFO]: |   Max Vertices Out:                                  4 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_ATTRIBUTES:                                4 |
+[INFO]: |   0) type: float           name: vAlpha        loc:  3 |
+[INFO]: |   1) type: vec3            name: vCenter       loc:  0 |
+[INFO]: |   2) type: vec2            name: vOffset       loc:  1 |
+[INFO]: |   3) type: float           name: vSize         loc:  2 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_UNIFORMS:                                  3 |
+[INFO]: |   0) type: mat4            name: viewMtx       loc:  0 |
+[INFO]: |   1) type: mat4            name: projMtx       loc:  1 |
+[INFO]: |   2) type: vec3            name: glowColor     loc:  2 |
+[INFO]: \--------------------------------------------------------/
+
+
+[INFO]: /--------------------------------------------------------\
+[INFO]: | Vertex Shader:                  shaders/texture.v.glsl |
+[INFO]: |   Shader  Handle  1: Compiled Successfully             |
+[INFO]: | Fragment Shader:                shaders/texture.f.glsl |
+[INFO]: |   Shader  Handle  2: Compiled Successfully             |
+[INFO]: | Shader Program:                                        |
+[INFO]: |   Program Handle  4: Linked Successfully               |
+[INFO]: | Program Separable:                                  No |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_ATTRIBUTES:                                1 |
+[INFO]: |   0) type: vec3            name: vPos          loc:  0 |
+[INFO]: >--------------------------------------------------------<
+[INFO]: | GL_ACTIVE_UNIFORMS:                                  2 |
+[INFO]: |   0) type: mat4            name: mvpMatrix     loc:  0 |
+[INFO]: |   1) type: samplerCube     name: texMap        loc:  1 |
+[INFO]: \--------------------------------------------------------/
+
+[ERROR]: Could not find attribute "tCoordAttr" for Shader Program 4
+[INFO]: assets/textures/px.png cube map face read in with handle 1
+[INFO]: assets/textures/nx.png cube map face read in with handle 1
+[INFO]: assets/textures/py.png cube map face read in with handle 1
+[INFO]: assets/textures/ny.png cube map face read in with handle 1
+[INFO]: assets/textures/pz.png cube map face read in with handle 1
+[INFO]: assets/textures/nz.png cube map face read in with handle 1
+[INFO]: assets/textures/leaves.jpg cube map face read in with handle 2
+[INFO]: assets/textures/leaves.jpg cube map face read in with handle 2
+[INFO]: assets/textures/leaves.jpg cube map face read in with handle 2
+[INFO]: assets/textures/leaves.jpg cube map face read in with handle 2
+[INFO]: assets/textures/leaves.jpg cube map face read in with handle 2
+[INFO]: assets/textures/leaves.jpg cube map face read in with handle 2
+[INFO]: assets/textures/flame.png texture map read in with handle 3
+
+[INFO]: Setup complete
+[INFO]: Init Time:    0.686s
+[INFO]: 	GLFW:     0.512s
+[INFO]: 	OpenGL:   0.020s
+[INFO]: 	Shaders:  0.030s
+[INFO]: 	Buffers:  0.022s
+[INFO]: 	Textures: 0.096s
+[INFO]: 	Fonts:    0.006s
+[INFO]: 	Scene:    0.000s
+
+[INFO]: Shutting down.......
+[INFO]: ...deleting cameras.
+[INFO]: ...deleting textures
+[INFO]: ...deleting VAOs....
+[INFO]: ...deleting VBOs....
+[INFO]: ...deleting models..
+[INFO]: ...deleting Shaders.
+[INFO]: ...closing window...
+[INFO]: ...closing GLFW.....
+[INFO]: ..shut down complete!
+[INFO]: Shutdown:   0.070s
+[INFO]: 	Scene:    0.002s
+[INFO]: 	Fonts:    0.000s
+[INFO]: 	Textures: 0.005s
+[INFO]: 	Buffers:  0.003s
+[INFO]: 	Shaders:  0.000s
+[INFO]: 	OpenGL:   0.000s
+[INFO]: 	GLFW:     0.060s

@@ -6,6 +6,9 @@
 #include <CSCI441/PerspectiveCamera.hpp>
 #include <CSCI441/objects.hpp>
 
+#include <algorithm>
+#include <cstring>
+#include <queue>
 #include <random>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -65,6 +68,9 @@ A4Engine::A4Engine()
       _heroFalling(false),
       _heroDead(false),
       _won(false),
+      _flashlightPhase(0.0f),
+      _flashlightSwayAmount(0.0f),
+      _flashlightOffset(glm::vec2(0.0f, 0.0f)),
       _groundVAO(0),
       _numGroundPoints(0),
       _pyramidVAO(0),
@@ -80,6 +86,21 @@ A4Engine::A4Engine()
       _textureShaderAttributeLocations({-1, -1})
 {
     for (auto& _key : _keys) _key = GL_FALSE;
+
+    _lastUpdateTime = -1.0;
+    _pyramidIdleSeconds = 0.0;
+    _easterEggShownAt = -1.0;
+    _easterEggTriggered = false;
+
+    _starShaderProgram = nullptr;
+    _starShaderUniformLocations = {-1, -1, -1};
+    _starShaderAttributeLocations = {-1, -1, -1, -1};
+    _starGlowVAO = 0;
+    _starGlowVBO = 0;
+    _starMeshVAO = 0;
+    _starMeshVBO = 0;
+    _numStarMeshPoints = 0;
+    _starPathFromCell = glm::ivec2(-1, -1);
 }
 
 A4Engine::~A4Engine()
@@ -237,6 +258,17 @@ void A4Engine::mSetupShaders()
     _billboardShaderUniformLocations.image = _billboardShaderProgram->getUniformLocation("image");
     _billboardShaderAttributeLocations.vPos = _billboardShaderProgram->getAttributeLocation("vPos");
     _billboardShaderProgram->setProgramUniform(_billboardShaderUniformLocations.image, 0);
+
+    // star glow shader
+    _starShaderProgram = new CSCI441::ShaderProgram("shaders/star.v.glsl", "shaders/star.g.glsl", "shaders/star.f.glsl");
+    _starShaderUniformLocations.viewMtx = _starShaderProgram->getUniformLocation("viewMtx");
+    _starShaderUniformLocations.projMtx = _starShaderProgram->getUniformLocation("projMtx");
+    _starShaderUniformLocations.glowColor = _starShaderProgram->getUniformLocation("glowColor");
+    _starShaderAttributeLocations.vCenter = _starShaderProgram->getAttributeLocation("vCenter");
+    _starShaderAttributeLocations.vOffset = _starShaderProgram->getAttributeLocation("vOffset");
+    _starShaderAttributeLocations.vSize = _starShaderProgram->getAttributeLocation("vSize");
+    _starShaderAttributeLocations.vAlpha = _starShaderProgram->getAttributeLocation("vAlpha");
+    _starShaderProgram->setProgramUniform(_starShaderUniformLocations.glowColor, glm::vec3(0.85f, 0.06f, 0.04f));
 
     // texture shader
     _textureShaderProgram = new CSCI441::ShaderProgram("shaders/texture.v.glsl", "shaders/texture.f.glsl");
@@ -422,10 +454,14 @@ void A4Engine::mSetupBuffers()
 
     _createPyramidBuffers();
 
+    _createStarBuffers();
+
     // set the map up
     mSetupMap();
 
     _generateEnvironment();
+
+    _spawnStars();
 
     // needed to connect our 3D Object Library to our shader
     CSCI441::setVertexAttributeLocations(_lightingShaderAttributeLocations.vPos,
@@ -664,6 +700,8 @@ void A4Engine::mCleanupShaders()
     _lightingShaderProgram = nullptr;
     delete _textureShaderProgram;
     _textureShaderProgram = nullptr;
+    delete _starShaderProgram;
+    _starShaderProgram = nullptr;
 
     CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupShaders() done");
 }
@@ -682,6 +720,10 @@ void A4Engine::mCleanupBuffers()
     CSCI441::deleteObjectVAOs();
     glDeleteVertexArrays(1, &_groundVAO);
     glDeleteVertexArrays(1, &_pyramidVAO);
+    glDeleteVertexArrays(1, &_starMeshVAO);
+    glDeleteBuffers(1, &_starMeshVBO);
+    glDeleteVertexArrays(1, &_starGlowVAO);
+    glDeleteBuffers(1, &_starGlowVBO);
 
     CSCI441::LogUtils::log("[INFO]: ...deleting VBOs....\n");
     CSCI441::deleteObjectVBOs();
@@ -703,6 +745,11 @@ void A4Engine::mCleanupBuffers()
         delete skull;
         skull = nullptr;
     }
+    for (Star* star : _pStarList)
+    {
+        delete star;
+    }
+    _pStarList.clear();
 
     CSCI441::OpenGLUtils::checkOpenGLErrors("mCleanupBuffers() done");
 }
@@ -751,7 +798,21 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx)
     _lightingShaderProgram->useProgram();
 
     //// SPOT LIGHT (TIED TO CHARACTER) ////
-    _placeSpotLight(_heroPosition, _pHero->getHeroForwardVector(), glm::mat4(1.0f), viewMtx, projMtx);
+    {
+        // offset beam by Bezier sway
+        const glm::vec3 forward = _pHero->getHeroForwardVector();
+        const glm::vec3 right = _pHero->getHeroRightVector();
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+
+        const glm::vec3 swayedDirection = glm::normalize(
+            forward
+            + right * (_flashlightOffset.x * FLASHLIGHT_SIDE_SWAY)
+            + up * (_flashlightOffset.y * FLASHLIGHT_VERTICAL_SWAY));
+        const glm::vec3 swayedPosition = _heroPosition
+            + (right * _flashlightOffset.x + up * _flashlightOffset.y) * FLASHLIGHT_POSITION_SWAY;
+
+        _placeSpotLight(swayedPosition, swayedDirection, glm::mat4(1.0f), viewMtx, projMtx);
+    }
 
     //// BEGIN DRAWING THE GROUND PLANE////
     // draw the ground plane
@@ -822,6 +883,9 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx)
     //// BEGIN DRAWING THE SKULLS ////
     for (auto &skull : _pSkullList) skull->drawSkull(glm::mat4(1.f), viewMtx, projMtx);
 
+    //// BEGIN DRAWING THE STARS ////
+    _drawStarBodies(viewMtx, projMtx);
+
     _billboardShaderProgram->useProgram();
     glDepthMask(GL_FALSE);
     glActiveTexture(GL_TEXTURE0);
@@ -848,10 +912,14 @@ void A4Engine::_renderScene(const glm::mat4& viewMtx, const glm::mat4& projMtx)
     glDepthMask(GL_TRUE);
     //// END DRAWING THE SKULLS ////
 
+    _drawStarGlow(viewMtx, projMtx);
+    //// END DRAWING THE STARS ////
+
 }
 
 void A4Engine::_updateScene()
 {
+    _updatePyramidIdleTimer();
 
     // track current avatar with arcball
     _pArcballCam->setLookAtPoint(_heroPosition);
@@ -901,6 +969,8 @@ void A4Engine::_updateScene()
                 frog->_position = prev;
         }
     }
+
+    _updateStars();
 
     // check environment collision
     _checkHeroEnvironmentCollision();
@@ -961,10 +1031,12 @@ void A4Engine::_updateScene()
         }
     }
     // animate walking
-    if (_keys[GLFW_KEY_W] || _keys[GLFW_KEY_A] || _keys[GLFW_KEY_S] || _keys[GLFW_KEY_D])
+    const bool heroIsMoving = _keys[GLFW_KEY_W] || _keys[GLFW_KEY_A] || _keys[GLFW_KEY_S] || _keys[GLFW_KEY_D];
+    if (heroIsMoving)
     {
         _pHero->walkForward();
     }
+    _updateFlashlightSway(heroIsMoving && !_heroDead && !_heroFalling);
     // walk forward
     if (_keys[GLFW_KEY_W])
     {
@@ -1232,6 +1304,15 @@ void A4Engine::_checkEnemyHeroCollision()
             std::cout << "A skull killed you!" << std::endl;
         }
     }
+
+    for (const Star* star : _pStarList)
+    {
+        const glm::vec2 diff(_heroPosition.x - star->position.x, _heroPosition.z - star->position.z);
+        if (glm::length(diff) < Star::RADIUS + 1.0f)
+        {
+            _heroDead = true;
+        }
+    }
 }
 
 void A4Engine::_checkGhostHeroCollision()
@@ -1352,6 +1433,424 @@ void A4Engine::_placeSpotLight(const glm::vec3& spotLightPosition, const glm::ve
                                               glm::vec3(1.0f, 0.5f, 1.0f));
 }
 
+glm::vec2 A4Engine::_evalCubicBezier(const glm::vec2& p0, const glm::vec2& p1,
+                                     const glm::vec2& p2, const glm::vec2& p3, const GLfloat t)
+{
+    const GLfloat u = 1.0f - t;
+    return (u * u * u) * p0
+         + (3.0f * u * u * t) * p1
+         + (3.0f * u * t * t) * p2
+         + (t * t * t) * p3;
+}
+
+glm::vec2 A4Engine::_evalFlashlightSwayCurve(const GLfloat t)
+{
+    // two loops meeting smoothly at center
+    static const glm::vec2 CENTER(0.0f, 0.0f);
+    static const glm::vec2 R1( 1.0f,  1.0f);
+    static const glm::vec2 R2( 1.0f, -1.0f);
+    static const glm::vec2 L1(-1.0f,  1.0f);
+    static const glm::vec2 L2(-1.0f, -1.0f);
+
+    if (t < 0.5f)
+    {
+        return _evalCubicBezier(CENTER, R1, R2, CENTER, t * 2.0f);
+    }
+    return _evalCubicBezier(CENTER, L1, L2, CENTER, (t - 0.5f) * 2.0f);
+}
+
+void A4Engine::_updateFlashlightSway(const bool heroIsMoving)
+{
+    // ease sway in and out
+    const GLfloat targetSway = heroIsMoving ? 1.0f : 0.0f;
+    _flashlightSwayAmount = glm::mix(_flashlightSwayAmount, targetSway, 0.1f);
+
+    if (heroIsMoving)
+    {
+        _flashlightPhase += FLASHLIGHT_PHASE_STEP * (_heroSpeed / 0.25f);
+        _flashlightPhase -= floorf(_flashlightPhase);
+    }
+
+    _flashlightOffset = _evalFlashlightSwayCurve(_flashlightPhase) * _flashlightSwayAmount;
+}
+
+void A4Engine::_updatePyramidIdleTimer()
+{
+    const GLdouble now = glfwGetTime();
+    GLdouble deltaTime = (_lastUpdateTime < 0.0) ? 0.0 : now - _lastUpdateTime;
+    _lastUpdateTime = now;
+    // ignore stalls like window dragging
+    deltaTime = std::min(deltaTime, 0.25);
+
+    const bool onPyramid = !_heroFalling
+        && std::abs(_heroPosition.x - PYRAMID_CENTER_X) < PYRAMID_HALF_BASE
+        && std::abs(_heroPosition.z - PYRAMID_CENTER_Z) < PYRAMID_HALF_BASE;
+
+    if (!onPyramid)
+    {
+        _pyramidIdleSeconds = 0.0;
+        _easterEggTriggered = false;
+        return;
+    }
+
+    _pyramidIdleSeconds += deltaTime;
+    if (!_easterEggTriggered && _pyramidIdleSeconds >= EASTER_EGG_WAIT_SECONDS)
+    {
+        _easterEggTriggered = true;
+        _easterEggShownAt = now;
+    }
+}
+
+void A4Engine::_renderEasterEggText() const
+{
+    if (_easterEggShownAt < 0.0) return;
+
+    const GLdouble elapsed = glfwGetTime() - _easterEggShownAt;
+    if (elapsed > EASTER_EGG_DISPLAY_SECONDS) return;
+
+    const GLfloat alpha = static_cast<GLfloat>(glm::clamp(
+        std::min(elapsed / 0.4, (EASTER_EGG_DISPLAY_SECONDS - elapsed) / 1.0), 0.0, 1.0));
+
+    const char* MESSAGE = "What are you waiting for? Go!";
+
+    // font is 20px monospace, ~12px wide
+    constexpr GLfloat TEXT_SCALE = 1.5f;
+    constexpr GLfloat CHAR_WIDTH = 12.0f * TEXT_SCALE;
+    const GLfloat width = static_cast<GLfloat>(mFramebufferWidth);
+    const GLfloat height = static_cast<GLfloat>(mFramebufferHeight);
+    const GLfloat textWidth = CHAR_WIDTH * static_cast<GLfloat>(std::strlen(MESSAGE));
+    const GLfloat x = std::max(8.0f, (width - textWidth) / 2.0f);
+    const GLfloat y = 24.0f * TEXT_SCALE;
+
+    glDisable(GL_DEPTH_TEST);
+    CSCI441::FontUtils::bindFont();
+    CSCI441::FontUtils::setFontSize(TEXT_SCALE * 2.0f / width, TEXT_SCALE * 2.0f / height);
+
+    // drop shadow, then text
+    CSCI441::FontUtils::setColor(glm::vec4(0.0f, 0.0f, 0.0f, alpha * 0.8f));
+    CSCI441::FontUtils::renderText(MESSAGE, x + 2.0f, y - 2.0f);
+    CSCI441::FontUtils::setColor(glm::vec4(1.0f, 0.85f, 0.85f, alpha));
+    CSCI441::FontUtils::renderText(MESSAGE, x, y);
+
+    // restore FPS overlay settings
+    CSCI441::FontUtils::setColor(glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
+    CSCI441::FontUtils::setFontSize(2.0f / width, 2.0f / height);
+    glEnable(GL_DEPTH_TEST);
+}
+
+glm::ivec2 A4Engine::_worldToCell(const glm::vec3& worldPos) const
+{
+    const GLfloat cellSizeX = WORLD_SIZE * 2.0f / static_cast<GLfloat>(_rows);
+    const GLfloat cellSizeZ = WORLD_SIZE * 2.0f / static_cast<GLfloat>(_columns);
+    return glm::ivec2(static_cast<GLint>(std::floor((worldPos.x + WORLD_SIZE) / cellSizeX)),
+                      static_cast<GLint>(std::floor((worldPos.z + WORLD_SIZE) / cellSizeZ)));
+}
+
+glm::vec3 A4Engine::_cellCenter(const GLint i, const GLint j) const
+{
+    const GLfloat cellSizeX = WORLD_SIZE * 2.0f / static_cast<GLfloat>(_rows);
+    const GLfloat cellSizeZ = WORLD_SIZE * 2.0f / static_cast<GLfloat>(_columns);
+    return glm::vec3((static_cast<GLfloat>(i) + 0.5f) * cellSizeX - WORLD_SIZE,
+                     0.0f,
+                     (static_cast<GLfloat>(j) + 0.5f) * cellSizeZ - WORLD_SIZE);
+}
+
+bool A4Engine::_isOpenCell(const GLint i, const GLint j) const
+{
+    if (i < 0 || j < 0 || i >= _rows || j >= _columns) return false;
+    return _map[i][j] != 1;
+}
+
+void A4Engine::_computeMazeDistances(const glm::ivec2 fromCell, std::vector<std::vector<GLint>>& distances) const
+{
+    distances.assign(_rows, std::vector<GLint>(_columns, -1));
+    if (!_isOpenCell(fromCell.x, fromCell.y)) return;
+
+    // four directions so paths don't cut corners
+    static const glm::ivec2 STEPS[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    std::queue<glm::ivec2> frontier;
+    distances[fromCell.x][fromCell.y] = 0;
+    frontier.push(fromCell);
+
+    while (!frontier.empty())
+    {
+        const glm::ivec2 cell = frontier.front();
+        frontier.pop();
+        for (const glm::ivec2& step : STEPS)
+        {
+            const glm::ivec2 next = cell + step;
+            if (!_isOpenCell(next.x, next.y) || distances[next.x][next.y] != -1) continue;
+            distances[next.x][next.y] = distances[cell.x][cell.y] + 1;
+            frontier.push(next);
+        }
+    }
+}
+
+void A4Engine::_createStarBuffers()
+{
+    struct VertexNormal
+    {
+        glm::vec3 position;
+        glm::vec3 normal;
+    };
+
+    // star outline: arm tips alternate with inner corners
+    constexpr GLfloat INNER_RADIUS = 0.9f;
+    constexpr GLfloat THICKNESS = 0.9f;
+    glm::vec3 outline[8];
+    for (GLint k = 0; k < 8; k++)
+    {
+        const GLfloat angle = static_cast<GLfloat>(k) * glm::quarter_pi<GLfloat>();
+        const GLfloat radius = (k % 2 == 0) ? Star::ARM_LENGTH : INNER_RADIUS;
+        outline[k] = glm::vec3(std::cos(angle) * radius, std::sin(angle) * radius, 0.0f);
+    }
+    const glm::vec3 apexes[2] = {glm::vec3(0.0f, 0.0f, THICKNESS), glm::vec3(0.0f, 0.0f, -THICKNESS)};
+
+    std::vector<VertexNormal> vertices;
+    for (GLint k = 0; k < 8; k++)
+    {
+        const glm::vec3 a = outline[k];
+        const glm::vec3 b = outline[(k + 1) % 8];
+        for (const glm::vec3& apex : apexes)
+        {
+            glm::vec3 normal = glm::normalize(glm::cross(b - a, apex - a));
+            // face normals outward
+            if (glm::dot(normal, (a + b + apex) / 3.0f) < 0.0f) normal = -normal;
+            vertices.push_back({a, normal});
+            vertices.push_back({b, normal});
+            vertices.push_back({apex, normal});
+        }
+    }
+    _numStarMeshPoints = static_cast<GLsizei>(vertices.size());
+
+    glGenVertexArrays(1, &_starMeshVAO);
+    glBindVertexArray(_starMeshVAO);
+
+    glGenBuffers(1, &_starMeshVBO);
+    glBindBuffer(GL_ARRAY_BUFFER, _starMeshVBO);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(VertexNormal)),
+                 vertices.data(), GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(_lightingShaderAttributeLocations.vPos);
+    glVertexAttribPointer(_lightingShaderAttributeLocations.vPos, 3, GL_FLOAT, GL_FALSE, sizeof(VertexNormal), nullptr);
+
+    glEnableVertexAttribArray(_lightingShaderAttributeLocations.vNormal);
+    glVertexAttribPointer(_lightingShaderAttributeLocations.vNormal, 3, GL_FLOAT, GL_FALSE, sizeof(VertexNormal),
+                          (void*)offsetof(VertexNormal, normal));
+
+    // glow particles, refilled every frame
+    glGenVertexArrays(1, &_starGlowVAO);
+    glGenBuffers(1, &_starGlowVBO);
+}
+
+void A4Engine::_spawnStars()
+{
+    if (_rows == 0 || _columns == 0) return;
+
+    std::vector<std::vector<GLint>> reachable;
+    _computeMazeDistances(_worldToCell(_heroPosition), reachable);
+
+    // open, reachable, and away from the hero
+    std::vector<glm::ivec2> candidates;
+    for (GLint i = 0; i < _rows; i++)
+    {
+        for (GLint j = 0; j < _columns; j++)
+        {
+            if (_map[i][j] != 0 || reachable[i][j] < 0) continue;
+            const glm::vec3 center = _cellCenter(i, j);
+            const glm::vec2 fromHero(center.x - _heroPosition.x, center.z - _heroPosition.z);
+            if (glm::length(fromHero) < STAR_MIN_SPAWN_DISTANCE) continue;
+            candidates.emplace_back(i, j);
+        }
+    }
+
+    std::shuffle(candidates.begin(), candidates.end(), std::mt19937(std::random_device{}()));
+    const size_t count = std::min<size_t>(NUM_STARS, candidates.size());
+    for (size_t k = 0; k < count; k++)
+    {
+        glm::vec3 spawn = _cellCenter(candidates[k].x, candidates[k].y);
+        spawn.y = _getGroundHeight(spawn.x, spawn.z) + Star::HOVER_HEIGHT;
+        _pStarList.push_back(new Star(spawn));
+    }
+}
+
+void A4Engine::_moveStarWithWallSliding(Star* pStar, const glm::vec3& step) const
+{
+    const glm::vec2 start(pStar->position.x, pStar->position.z);
+
+    // full move, else slide along one axis
+    const glm::vec2 attempts[3] = {
+        start + glm::vec2(step.x, step.z),
+        start + glm::vec2(step.x, 0.0f),
+        start + glm::vec2(0.0f, step.z)
+    };
+    for (const glm::vec2& attempt : attempts)
+    {
+        if (!_checkEnemyWallCollision(attempt, Star::RADIUS))
+        {
+            pStar->position.x = attempt.x;
+            pStar->position.z = attempt.y;
+            return;
+        }
+    }
+}
+
+void A4Engine::_pushStarAwayFrom(Star* pStar, const glm::vec2 otherXZ, const GLfloat minDistance, const GLfloat share) const
+{
+    const glm::vec2 starXZ(pStar->position.x, pStar->position.z);
+    const glm::vec2 diff = starXZ - otherXZ;
+    const GLfloat dist = glm::length(diff);
+    if (dist >= minDistance) return;
+
+    const glm::vec2 normal = (dist > 0.0001f) ? diff / dist : glm::vec2(1.0f, 0.0f);
+    const glm::vec2 pushed = starXZ + normal * ((minDistance - dist) * share);
+
+    if (!_checkEnemyWallCollision(pushed, Star::RADIUS))
+    {
+        pStar->position.x = pushed.x;
+        pStar->position.z = pushed.y;
+    }
+}
+
+void A4Engine::_updateStars()
+{
+    if (_pStarList.empty()) return;
+
+    // recompute paths when hero changes cell
+    const glm::ivec2 heroCell = _worldToCell(_heroPosition);
+    const bool heroInMaze = _isOpenCell(heroCell.x, heroCell.y) && !_heroFalling;
+    if (heroInMaze && heroCell != _starPathFromCell)
+    {
+        _computeMazeDistances(heroCell, _starPathDistances);
+        _starPathFromCell = heroCell;
+    }
+
+    static const glm::ivec2 STEPS[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+    for (Star* star : _pStarList)
+    {
+        star->update();
+
+        glm::vec3 target = _heroPosition;
+
+        // far away: step to the closer neighbour cell
+        const glm::ivec2 starCell = _worldToCell(star->position);
+        if (heroInMaze && _isOpenCell(starCell.x, starCell.y))
+        {
+            const GLint here = _starPathDistances[starCell.x][starCell.y];
+            if (here > 1)
+            {
+                GLint best = here;
+                for (const glm::ivec2& step : STEPS)
+                {
+                    const glm::ivec2 next = starCell + step;
+                    if (!_isOpenCell(next.x, next.y)) continue;
+                    const GLint d = _starPathDistances[next.x][next.y];
+                    if (d >= 0 && d < best)
+                    {
+                        best = d;
+                        target = _cellCenter(next.x, next.y);
+                    }
+                }
+            }
+        }
+
+        _moveStarWithWallSliding(star, star->computeStep(target));
+    }
+
+    for (size_t i = 0; i < _pStarList.size(); i++)
+    {
+        for (size_t j = i + 1; j < _pStarList.size(); j++)
+        {
+            Star* a = _pStarList[i];
+            Star* b = _pStarList[j];
+            const glm::vec2 aXZ(a->position.x, a->position.z);
+            const glm::vec2 bXZ(b->position.x, b->position.z);
+            _pushStarAwayFrom(a, bXZ, Star::RADIUS * 2.0f, 0.5f);
+            _pushStarAwayFrom(b, aXZ, Star::RADIUS * 2.0f, 0.5f);
+        }
+    }
+
+    for (Star* star : _pStarList)
+    {
+        for (const Ghost* ghost : _pGhostList)
+        {
+            if (ghost->dead || ghost->falling) continue;
+            _pushStarAwayFrom(star, glm::vec2(ghost->ghostPosition.x, ghost->ghostPosition.z), Star::RADIUS + 1.0f, 1.0f);
+        }
+        for (const EnemyFrog* frog : _pFrogList)
+        {
+            _pushStarAwayFrom(star, glm::vec2(frog->_position.x, frog->_position.z), Star::RADIUS + 1.0f, 1.0f);
+        }
+        for (const Skull* skull : _pSkullList)
+        {
+            if (skull->dying() || skull->dead()) continue;
+            _pushStarAwayFrom(star, glm::vec2(skull->getPosition().x, skull->getPosition().z), Star::RADIUS + 2.5f, 1.0f);
+        }
+
+        star->position.y = _getGroundHeight(star->position.x, star->position.z) + Star::HOVER_HEIGHT;
+    }
+}
+
+void A4Engine::_drawStarBodies(const glm::mat4& viewMtx, const glm::mat4& projMtx) const
+{
+    if (_pStarList.empty()) return;
+
+    _sendLightingUniforms(_pFirstPersonCam->getPosition(), glm::vec3(0.6f, 0.2f, 0.2f), 24.0f);
+    _lightingShaderProgram->setProgramUniform(_lightingShaderUniformLocations.materialColor,
+                                              glm::vec3(0.4f, 0.02f, 0.03f));
+
+    glBindVertexArray(_starMeshVAO);
+    for (const Star* star : _pStarList)
+    {
+        glm::mat4 modelMtx = glm::translate(glm::mat4(1.0f), star->getDrawPosition());
+        modelMtx = glm::rotate(modelMtx, star->getHeadingAngle(), CSCI441::Y_AXIS);
+        _computeAndSendMatrixUniforms(modelMtx, viewMtx, projMtx);
+        glDrawArrays(GL_TRIANGLES, 0, _numStarMeshPoints);
+    }
+}
+
+void A4Engine::_drawStarGlow(const glm::mat4& viewMtx, const glm::mat4& projMtx)
+{
+    if (_pStarList.empty() || _starShaderProgram == nullptr) return;
+
+    _starParticleScratch.clear();
+    for (const Star* star : _pStarList)
+    {
+        star->appendParticles(_starParticleScratch);
+    }
+    if (_starParticleScratch.empty()) return;
+
+    glBindVertexArray(_starGlowVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, _starGlowVBO);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(_starParticleScratch.size() * sizeof(StarParticleVertex)),
+                 _starParticleScratch.data(), GL_DYNAMIC_DRAW);
+
+    // re-point attributes in case shaders reloaded
+    const auto setAttribute = [](const GLint location, const GLint components, const size_t offset)
+    {
+        if (location < 0) return;
+        glEnableVertexAttribArray(static_cast<GLuint>(location));
+        glVertexAttribPointer(static_cast<GLuint>(location), components, GL_FLOAT, GL_FALSE,
+                              sizeof(StarParticleVertex), reinterpret_cast<void*>(offset));
+    };
+    setAttribute(_starShaderAttributeLocations.vCenter, 3, offsetof(StarParticleVertex, center));
+    setAttribute(_starShaderAttributeLocations.vOffset, 2, offsetof(StarParticleVertex, offset));
+    setAttribute(_starShaderAttributeLocations.vSize, 1, offsetof(StarParticleVertex, size));
+    setAttribute(_starShaderAttributeLocations.vAlpha, 1, offsetof(StarParticleVertex, alpha));
+
+    _starShaderProgram->useProgram();
+    _starShaderProgram->setProgramUniform(_starShaderUniformLocations.viewMtx, viewMtx);
+    _starShaderProgram->setProgramUniform(_starShaderUniformLocations.projMtx, projMtx);
+
+    glDepthMask(GL_FALSE);
+    glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(_starParticleScratch.size()));
+    glDepthMask(GL_TRUE);
+
+    glBindVertexArray(0);
+}
+
 void A4Engine::run()
 {
     //  This is our draw loop - all rendering is done here.  We use a loop to keep the window open
@@ -1386,6 +1885,10 @@ void A4Engine::run()
             glDisable(GL_SCISSOR_TEST);
             _renderScene(_pArcballCam->getViewMatrix(), _pArcballCam->getProjectionMatrix());
         }
+
+        // drawn last, above the minimap
+        glViewport(0, 0, framebufferWidth, framebufferHeight);
+        _renderEasterEggText();
 
         // if not dead or won, update scene
         if (!_heroDead && !_won)
