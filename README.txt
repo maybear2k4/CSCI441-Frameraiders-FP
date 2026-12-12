@@ -20,10 +20,15 @@
 
 6. Instructions on compiling your code
     Make sure to edit CMakeLists.txt and change the working directory to the parent directory
+    Open the source directory in CLion and compile/run within the application.
 
 7. Notes about bugs, implementation details, etc. if necessary
+    The frog enemies sometimes spawn inside the hedge.
+    Some very minor camera bugs under specific circumstances, generally works well.
 
 8. A description of the file format that your program reads as input
+    For map information, we retrieve data from a text file where the first two numbers on the first line are the dimensions of the map,
+    and remaining lines are map information based on the dimensions. Textures are PNG or JPEG image files retrieved as such.
 
 9. A rough distribution of responsibilities / contributions of each student
     May - Added ghost enemies, set up player with collision system and constant spotlight on character, edited map
@@ -32,7 +37,10 @@
     Erin - Added star enemies, made the flashlight function on figure eight ish bezier curve
     
 10. How long did this assignment take you?
+    This final project took roughly two weeks to complete.
 
 11. How much did the lab help you for this assignment? 1-10 (1 - did not help at all, 10 - this was exactly the same as the lab)
+    The labs were very helpful for this lab when it came to Bezier curves, collision, etc.; 10/10.
 
 12. How fun was this assignment? 1-10 (1 - discontinue this assignment, 10 - I wish I had more time to make it even better)
+    We all generally enjoyed working on this final; 8/10.

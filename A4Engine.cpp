@@ -51,7 +51,7 @@ namespace
 // Public Interface
 
 A4Engine::A4Engine()
-    : CSCI441::OpenGLEngine(4, 1, 640, 480, "A3: 3D Character w/ Arcball Cam"),
+    : CSCI441::OpenGLEngine(4, 1, 640, 480, "Final Project: Haunted Maze"),
       _mousePosition({MOUSE_UNINITIALIZED, MOUSE_UNINITIALIZED}),
       _leftMouseButtonState(GLFW_RELEASE),
       _firstPersonMode(true),
@@ -1515,10 +1515,10 @@ void A4Engine::_renderEasterEggText() const
 
     // font is 20px monospace, ~12px wide
     constexpr GLfloat TEXT_SCALE = 1.5f;
-    constexpr GLfloat CHAR_WIDTH = 12.0f * TEXT_SCALE;
+    constexpr GLfloat CHARWIDTH = 12.0f * TEXT_SCALE;
     const GLfloat width = static_cast<GLfloat>(mFramebufferWidth);
     const GLfloat height = static_cast<GLfloat>(mFramebufferHeight);
-    const GLfloat textWidth = CHAR_WIDTH * static_cast<GLfloat>(std::strlen(MESSAGE));
+    const GLfloat textWidth = CHARWIDTH * static_cast<GLfloat>(std::strlen(MESSAGE));
     const GLfloat x = std::max(8.0f, (width - textWidth) / 2.0f);
     const GLfloat y = 24.0f * TEXT_SCALE;
 
